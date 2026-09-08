@@ -1,0 +1,37 @@
+# The gate for changes that arrive from outside.
+#
+# The full run is `npm run verify`, and it is fast enough locally that a hosted
+# runner is not the primary gate. What this adds is a clean machine and a safe
+# place to execute a pull request from somebody whose laptop is not trusted.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+      # Chrome for the browser suite. puppeteer-core ships no browser of its
+      # own, which is why it is puppeteer-CORE: the runner already has one.
+      - name: Browser tests
+        env:
+          PUPPETEER_EXECUTABLE_PATH: /usr/bin/google-chrome
+        run: npm run test:browser

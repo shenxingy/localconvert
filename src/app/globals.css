@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+/* Design tokens copied from alexshen.dev globals.css@ddb2b6e so the two
+   look like one family. Copied rather than shared: the whole point of the
+   split is that this app has no dependency on that private repository.
+   Roughly thirty lines drifting slowly is the accepted cost. */
+:root {
+  --bg-primary: #faf9f7;
+  --bg-secondary: #f4f3f0;
+  --bg-tertiary: #eceae6;
+  --text-primary: #111827;
+  --text-secondary: #4b5563;
+  --text-tertiary: #9ca3af;
+  --accent: #855c3b;
+  --accent-hover: #68452e;
+  --focus-ring: #855c3b;
+  --border: #e3e0d8;
+  --border-hover: #d0ccc4;
+}
+
+.dark {
+  --bg-primary: #0f0d0b;
+  --bg-secondary: #161411;
+  --bg-tertiary: #1e1b17;
+  --text-primary: #ededed;
+  --text-secondary: #a3a3a3;
+  --text-tertiary: #636363;
+  --accent: #d5ad8b;
+  --accent-hover: #edc5a3;
+  --focus-ring: #d5ad8b;
+  --border: #2a2520;
+  --border-hover: #3d3730;
+}
+
+@theme inline {
+  --color-bg-primary: var(--bg-primary);
+  --color-bg-secondary: var(--bg-secondary);
+  --color-bg-tertiary: var(--bg-tertiary);
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-tertiary: var(--text-tertiary);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-focus-ring: var(--focus-ring);
+  --color-border: var(--border);
+  --color-border-hover: var(--border-hover);
+  --font-sans: var(--font-inter);
+}
+
+body {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font-sans), system-ui, sans-serif;
+}
+
+:where(a, button, select, input):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}

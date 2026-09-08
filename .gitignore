@@ -1,0 +1,15 @@
+node_modules/
+.next/
+out/
+build/
+next-env.d.ts
+*.tsbuildinfo
+
+# Copied in from node_modules by prepare:ffmpeg. 32 MB of vendor wasm that the
+# build regenerates; committing it would dominate every clone.
+public/ffmpeg/
+
+.env*
+.vercel
+.claude/
+.DS_Store

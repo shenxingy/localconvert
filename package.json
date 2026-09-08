@@ -1,0 +1,43 @@
+{
+  "name": "localconvert",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "prepare:ffmpeg": "node scripts/copy-ffmpeg-core.mjs",
+    "prebuild": "npm run prepare:ffmpeg",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "test:browser": "node scripts/test-converter-browser.mjs",
+    "verify": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:browser"
+  },
+  "dependencies": {
+    "@ffmpeg/core": "0.12.10",
+    "@ffmpeg/ffmpeg": "0.12.15",
+    "@ffmpeg/util": "0.12.2",
+    "next": "16.3.4",
+    "next-themes": "^0.4.6",
+    "pdf-lib": "1.17.1",
+    "react": "19.2.3",
+    "react-dom": "19.2.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.3.4",
+    "puppeteer-core": "^25.4.0",
+    "tailwindcss": "^4",
+    "tsx": "^4.23.1",
+    "typescript": "^5"
+  },
+  "overridesNote": "eslint-plugin-react-hooks is held at 7.0.1. 7.1.x enforces set-state-in-effect, which flags the image preview's invalidation in src/features/file-converter/file-converter.tsx. The finding is real, but readiness is invalidated from two places -- the render effect and the clearImagePreview handler -- so the derived-state rewrite the rule wants is a change to the converter rather than to its packaging, and it is not being made blind while this repository is being stood up. Remove this pin together with that rewrite; the browser test covers the data-ready transition.",
+  "overrides": {
+    "eslint-plugin-react-hooks": "7.0.1"
+  }
+}

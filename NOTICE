@@ -1,0 +1,26 @@
+LocalConvert
+Copyright (c) 2026 Alex Shen
+
+The MIT licence in LICENSE covers the code in this repository. It does not
+cover everything the deployed site serves, and the difference matters.
+
+FFmpeg, via @ffmpeg/core
+------------------------
+Media conversion runs FFmpeg compiled to WebAssembly. The package
+`@ffmpeg/core` 0.12.10 is licensed **GPL-2.0-or-later**, and its two files
+(`ffmpeg-core.js` and `ffmpeg-core.wasm`) are served to every visitor who uses
+an audio or video operation.
+
+Those files are NOT in this repository. `scripts/copy-ffmpeg-core.mjs` fetches
+them from npm at build time and copies them into the ignored `public/ffmpeg/`,
+so nothing GPL is vendored here and no combined work is distributed from this
+repository. A deployment that serves them is distributing that GPL work, with
+the obligations that carries; corresponding source is at
+https://github.com/ffmpegwasm/ffmpeg.wasm and https://ffmpeg.org.
+
+Other bundled dependencies
+--------------------------
+`pdf-lib` (MIT) performs the PDF operations. Image work uses the browser's own
+canvas and needs no library. Everything runs in the visitor's tab: there is no
+upload endpoint in this codebase, and the browser test asserts that no request
+carrying file bytes leaves the page.

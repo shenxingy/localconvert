@@ -1,6 +1,16 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  turbopack: {
+    ignoreIssue: [
+      {
+        // Next.js 16.5 stops the build on @ffmpeg/ffmpeg's optional classWorkerURL, which this site never passes.
+        // Remove with @ffmpeg/ffmpeg 0.13 (ffmpegwasm/ffmpeg.wasm#994) or once vercel/next.js#98489 is released.
+        path: "**/node_modules/@ffmpeg/ffmpeg/dist/esm/classes.js",
+        title: /^Module not found: Can't resolve \(<dynamic> \| 'undefined'\)$/,
+      },
+    ],
+  },
   async headers() {
     return [
       {

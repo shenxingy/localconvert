@@ -1,0 +1,25 @@
+# Weekly npm updates against the default branch: small updates arrive together in one pull request, and a new
+# version waits seven days before it is proposed. Security updates come at once, also grouped. New major versions of
+# TypeScript and @types/node are left out because they follow the framework and the Node version, not a weekly round.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    cooldown:
+      default-days: 7
+    groups:
+      minor-and-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+    ignore:
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]

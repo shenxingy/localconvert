@@ -516,11 +516,11 @@ try {
   assert.ok(Math.abs(recorded - 0.25) < 0.03, `the recording lasts 0.25 s, the saved file ${recorded} s`);
   console.log("PASS: audio trim, bitrate profiles, and media formats");
 
-  async function freshPage(prepare) {
+  async function freshPage(...prepare) {
     const other = await browser.newPage();
     const otherSession = await other.createCDPSession();
     await otherSession.send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
-    if (prepare) await other.evaluateOnNewDocument(prepare);
+    for (const step of prepare) await other.evaluateOnNewDocument(step);
     await other.goto(`${origin}/en`, { waitUntil: "networkidle2", timeout: 30_000 });
     return other;
   }
@@ -541,16 +541,79 @@ try {
     assert.equal(await target.$(".converter-result"), null, problem);
   }
 
+  // Counts the engines and their jobs. With window.holding set, a job waits until the test lets it go.
+  const watchEngine = () => {
+    const Engine = Worker, send = Worker.prototype.postMessage;
+    Object.assign(window, { engines: 0, jobs: 0, holding: false, held: [] });
+    window.Worker = class extends Engine {
+      constructor(...given) { super(...given); window.engines += 1; }
+      terminate() { window.engines -= 1; super.terminate(); }
+    };
+    Engine.prototype.postMessage = function (message, ...rest) {
+      if (message?.type !== "EXEC") return send.call(this, message, ...rest);
+      window.jobs += 1;
+      if (window.holding) window.held.push(() => send.call(this, message, ...rest));
+      else send.call(this, message, ...rest);
+    };
+    window.letGo = () => { window.holding = false; window.held.splice(0).forEach((start) => start()); };
+  };
+  const jobs = (target, count) => target.waitForFunction((least) => window.jobs >= least, { timeout: 60_000 }, count);
+  async function typeTime(target, testId, value) {
+    await target.$eval(`[data-testid="${testId}"]`, (element) => element.select());
+    await target.keyboard.press("Backspace");
+    await target.keyboard.type(value);
+    await target.keyboard.press("Tab");
+  }
+  const shown = (target) => target.evaluate(() => ({
+    section: document.querySelector('[data-testid="media-duration"] strong').textContent,
+    length: document.querySelector('[data-testid="media-duration"] small')?.textContent ?? "",
+    player: document.querySelector('[data-testid="media-current-time"]').textContent.split(" / ")[1],
+    play: !document.querySelector('[data-testid="media-play-selection"]').disabled,
+    invited: /play the selection/.test(document.querySelector(".local-converter").textContent),
+  }));
+
   // The player may only estimate the length at first, as it does for sound without a header that states it.
-  const estimated = await freshPage(() => {
+  const estimateLength = () => {
     const real = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "duration");
     Object.defineProperty(HTMLMediaElement.prototype, "duration", { get() { return Math.min(0.1, real.get.call(this)); } });
-  });
+  };
+  const estimated = await freshPage(watchEngine, estimateLength);
   await choose(estimated, wavPath);
   await convertible(estimated, "the sound file cannot be converted");
   const whole = await savedSeconds(estimated);
   assert.ok(Math.abs(whole - 0.25) < 0.002, `nobody typed an end, and the file was cut at an estimated length: ${whole} of 0.25 s`);
+  assert.deepEqual(await shown(estimated), { section: "0:00.00 — end of the file", length: "0:00.25", player: "0:00.25", play: true, invited: true }, "the page does not show the length it measured");
+  // The file was saved with an open end. A text that is no number is not an open end.
+  await estimated.waitForSelector(".converter-result");
+  await typeTime(estimated, "trim-end", "1e");
+  assert.equal(await estimated.$(".converter-result"), null, "a time that is no number brought the save link back");
+  assert.deepEqual(await shown(estimated), { section: "0:00.00 — ?", length: "", player: "0:00.25", play: false, invited: false }, "an end that is no number is shown as an end");
+  await refused(estimated, "in seconds", "a time that is no number was taken for the end of the file");
+  await typeTime(estimated, "trim-end", "");
+  assert.doesNotMatch(await estimated.$eval(".converter-actions", (element) => element.textContent), /in seconds/, "the page still says the time is wrong after it was taken out");
+  assert.ok(await estimated.$(".converter-result"), "the file for exactly these settings is not offered again");
+  // Here the length was measured, so a start beyond it needs no engine to be refused.
+  const before = await estimated.evaluate(() => window.jobs);
+  await typeTime(estimated, "trim-start", "5");
+  assert.equal((await shown(estimated)).play, false, "a selection with nothing in it can be played");
+  await refused(estimated, "before the end of the file", "a start beyond the end of the file was sent to the conversion");
+  assert.equal(await estimated.evaluate(() => window.jobs), before, "a start beyond the measured end was sent to the engine");
   await estimated.close();
+
+  // When the sound cannot be measured, the player's word is all there is. It is called an estimate and holds nothing back.
+  const guessed = await freshPage(estimateLength, () => { BaseAudioContext.prototype.decodeAudioData = () => Promise.reject(new Error("not measured")); });
+  await choose(guessed, wavPath);
+  await convertible(guessed, "the sound file cannot be converted");
+  const guess = { length: "about 0:00.10", player: "about 0:00.10", play: true, invited: true };
+  assert.deepEqual(await shown(guessed), { section: "0:00.00 — end of the file", ...guess }, "an estimated length is shown as if it were known");
+  assert.ok(Math.abs(await savedSeconds(guessed) - 0.25) < 0.002, "the file was cut at an estimated length");
+  await typeTime(guessed, "trim-end", "0.2");
+  assert.deepEqual(await shown(guessed), { section: "0:00.00 — 0:00.20", ...guess, length: "" }, "the page shows another end than the one that was typed");
+  assert.ok(Math.abs(await savedSeconds(guessed) - 0.2) < 0.002, "a typed end was held back at an estimated length");
+  await typeTime(guessed, "trim-end", "");
+  await typeTime(guessed, "trim-start", "0.15");
+  assert.ok(Math.abs(await savedSeconds(guessed).catch(() => 0) - 0.1) < 0.002, "a start after an estimated length was not taken");
+  await guessed.close();
 
   // The preview of a long file is still being made when another file takes its place.
   const replaced = await freshPage();
@@ -572,6 +635,8 @@ try {
   await silent.waitForSelector(".converter-preview-error", { timeout: 60_000 })
     .catch(() => assert.fail("a preview that does not play leaves the page waiting for good"));
   await convertible(silent, "a preview that does not play keeps the conversion shut");
+  await silent.waitForFunction(() => Number(document.querySelector('[data-testid="media-duration"]').dataset.seconds) > 0.2, { timeout: 20_000 });
+  assert.deepEqual({ ...await shown(silent), length: "", player: "" }, { section: "0:00.00 — end of the file", length: "", player: "", play: false, invited: false }, "the page invites people to play what does not play");
   await silent.close();
 
   // Cancelled before the engine's own script has arrived: nothing may go on out of sight.
@@ -600,6 +665,74 @@ try {
   assert.ok(Math.abs(await savedSeconds(canceled) - 0.25) < 0.002);
   assert.equal(await canceled.evaluate(() => window.engines), 1, "the count of engines does not work, so the check before it says nothing");
   await canceled.close();
+
+  // The player gives up while the file is being converted: the engine has one job at a time.
+  const beside = await freshPage(watchEngine);
+  await choose(beside, wavPath);
+  await convertible(beside, "the sound file cannot be converted");
+  await beside.select('[data-testid="converter-target"]', "wav");
+  await clearDownloads();
+  await beside.evaluate(() => { window.holding = true; });
+  await beside.click('[data-testid="converter-submit"]');
+  await jobs(beside, 1);
+  await beside.$eval(".converter-media-editor audio", (element) => element.dispatchEvent(new Event("error")));
+  await beside.waitForSelector(".converter-preview-error", { timeout: 5_000 }).catch(() => assert.fail("a preview was started beside a running conversion"));
+  await beside.evaluate(() => window.letGo());
+  assert.ok(Math.abs(wavSeconds(await readFile(await waitForDownload())) - 0.25) < 0.002, "the conversion was spoiled by an error of the player");
+  assert.equal(await beside.evaluate(() => window.jobs), 1, "a preview was started beside a running conversion");
+  await beside.close();
+
+  // Leaving by a link of the site keeps the document, so a job of the page that was left could run on.
+  // This site's own links load a new document; the router is what a later link would use.
+  const leave = (target) => target.evaluate(() => window.next.router.push("/zh"));
+  // The Chinese page has this tool too, so it is marked as well: a file chosen there would go with that page.
+  const comeBack = (target) => target.evaluate(() => {
+    document.querySelector(".local-converter").dataset.left = "yes";
+    window.next.router.push("/en");
+  });
+  async function leavePage(target) {
+    await target.$eval(".local-converter", (element) => { element.dataset.left = "yes"; window.sameDocument = true; });
+    await leave(target);
+    await target.waitForFunction(() => !document.querySelector('.local-converter[data-left]'), { timeout: 30_000 });
+    assert.equal(await target.evaluate(() => window.sameDocument), true, "a new document was loaded, so this check says nothing");
+  }
+  const left = await freshPage(watchEngine);
+  await left.evaluate(() => { window.holding = true; });
+  await choose(left, longAuPath);
+  await jobs(left, 1);
+  await leavePage(left);
+  assert.equal(await left.evaluate(() => window.engines), 0, "the preview goes on after its page was left");
+  await comeBack(left);
+  await left.waitForSelector('.local-converter:not([data-left]) [data-testid="converter-input"]');
+  await left.evaluate(() => window.letGo());
+  await choose(left, auPath);
+  await convertible(left, "a file cannot be converted after coming back to the page");
+  assert.ok(Math.abs(await savedSeconds(left) - 0.25) < 0.002, "the job of the visit before is in this file");
+  await left.evaluate(() => { window.holding = true; });
+  const done = await left.evaluate(() => window.jobs);
+  await clearDownloads();
+  await left.click('[data-testid="converter-submit"]');
+  await jobs(left, done + 1);
+  await leavePage(left);
+  assert.equal(await left.evaluate(() => window.engines), 0, "the conversion goes on after its page was left");
+  await left.evaluate(() => window.letGo());
+  await left.close();
+  // A PDF needs no engine; here the reading of the files is held.
+  const leftPdf = await freshPage(() => {
+    const read = Blob.prototype.arrayBuffer;
+    const open = new Promise((resolve) => { window.letGo = resolve; });
+    Blob.prototype.arrayBuffer = async function () { window.reading = true; await open; return read.call(this); };
+  });
+  await (await leftPdf.$$('[role="tab"]'))[2].click();
+  await (await leftPdf.$('[data-testid="converter-input"]')).uploadFile(pdfFirstPath, pdfSecondPath);
+  await clearDownloads();
+  await leftPdf.click('[data-testid="converter-submit"]');
+  await leftPdf.waitForFunction(() => window.reading);
+  await leavePage(leftPdf);
+  await leftPdf.evaluate(() => window.letGo());
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  assert.deepEqual(await readdir(downloads), [], "a file was saved by a page that was left");
+  await leftPdf.close();
   console.log("PASS: a saved recording is whole and belongs to the file on the page");
 
   // The browser cannot play the file. The page's first message to the engine waits for the test, so the times are typed
@@ -619,12 +752,6 @@ try {
     await other.waitForFunction(() => Boolean(window.startEngine));
     const changes = answer === "engine" ? {} : { wasmURL: "/ffmpeg/not-there.wasm" };
     return { other, answer: () => other.evaluate((given) => window.startEngine(given), changes) };
-  }
-  async function typeTime(target, testId, value) {
-    await target.$eval(`[data-testid="${testId}"]`, (element) => element.select());
-    await target.keyboard.press("Backspace");
-    await target.keyboard.type(value);
-    await target.keyboard.press("Tab");
   }
   const times = (target) => target.evaluate(() => ({
     start: document.querySelector('[data-testid="trim-start"]').value,

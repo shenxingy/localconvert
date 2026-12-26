@@ -11,6 +11,7 @@ import {
   parsePageSelection,
   recommendedLimitMb,
   settingsKey,
+  typedSeconds,
 } from "../src/features/file-converter/core";
 
 test("converter exposes only meaningful tested targets", () => {
@@ -52,6 +53,19 @@ test("a dragged handle stays inside the recording and never passes the other one
   assert.equal(handleTime("end", 10, "4", 10), "", "at the very end nothing is cut off");
   assert.equal(handleTime("end", 3, "30", 10), "", "a start typed beyond the recording leaves no room for the end");
   assert.equal(handleTime("end", 3, "4", 10), "4.01");
+  assert.equal(handleTime("start", 4, "1:30", 10), "4", "a text that is no time holds no handle back");
+  assert.equal(handleTime("end", 3, "1:30", 10), "3");
+});
+
+test("a time field is read as seconds, as empty, or as no time at all", () => {
+  for (const [text, seconds] of [["90.5", 90.5], [" 7 ", 7], ["0", 0], ["5.", 5], [".5", 0.5], ["0,15", 0.15], ["９０．５", 90.5]] as const) {
+    assert.equal(typedSeconds(text), seconds, text);
+  }
+  assert.equal(typedSeconds(""), null);
+  assert.equal(typedSeconds("  "), null);
+  for (const text of ["1:30", "1e", "1e3", "-5", "1,000.5", "1.2.3", "Infinity", "NaN", "0x10", "five"]) {
+    assert.ok(Number.isNaN(typedSeconds(text)), `${text} was read as ${typedSeconds(text)}`);
+  }
 });
 
 test("a saved file belongs to exactly the settings it was made with", () => {
@@ -70,6 +84,11 @@ test("a saved file belongs to exactly the settings it was made with", () => {
   for (const [mode, change] of changes) {
     const changed = { ...settings, [mode]: { ...settings[mode], ...change } };
     assert.notEqual(settingsKey(mode, changed), settingsKey(mode, settings), JSON.stringify(change));
+  }
+  // An open end is not the same as an end nobody can read, or the file saved before would be offered again.
+  for (const unreadable of [{ end: "1e" }, { start: "1:30" }]) {
+    const open = { ...settings, media: { ...settings.media, start: "", end: "" } };
+    assert.notEqual(settingsKey("media", { ...open, media: { ...open.media, ...unreadable } }), settingsKey("media", open), JSON.stringify(unreadable));
   }
   // The same moment written in another form is no change.
   const sameMoment = { ...settings, media: { ...settings.media, start: "", end: "10.0" } };

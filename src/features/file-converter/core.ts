@@ -62,11 +62,18 @@ export type ConverterSettings = {
 export function settingsKey(mode: ConverterMode, { image, media, pdf }: ConverterSettings): string {
   if (mode === "image") return JSON.stringify([mode, image.target, image.crop, image.maxEdge, image.rotation, image.quality]);
   if (mode === "media") {
-    const end = media.end === "" ? null : Number(media.end);
-    return JSON.stringify([mode, media.target, media.quality, Number(media.start), end]);
+    // As text, because JSON has no NaN: a time that cannot be read would count as an open end.
+    return JSON.stringify([mode, media.target, media.quality, String(typedSeconds(media.start) ?? 0), String(typedSeconds(media.end))]);
   }
   if (mode === "pdf") return JSON.stringify([mode, pdf.operation, pdf.pages, pdf.rotation]);
   return mode;
+}
+
+// The seconds in a time field: null when it is empty, NaN when its text is no time.
+export function typedSeconds(text: string): number | null {
+  const typed = text.normalize("NFKC").trim().replace(",", ".");
+  if (typed === "") return null;
+  return /^(\d+\.?\d*|\.\d+)$/.test(typed) ? Number(typed) : NaN;
 }
 
 export function inputSeconds(seconds: number): string {
@@ -77,11 +84,12 @@ export function inputSeconds(seconds: number): string {
 // The end handle at the very end leaves the end open, so nothing is cut off should the stated length be too short.
 // Only handles are held back like this. A typed time stays as typed; the conversion takes it or says why not.
 export function handleTime(boundary: "start" | "end", seconds: number, other: string, duration: number): string {
+  const opposite = typedSeconds(other);
   if (boundary === "start") {
-    const end = other === "" ? duration : Math.min(duration, Number(other));
+    const end = opposite !== null && opposite < duration ? opposite : duration;
     return inputSeconds(Math.min(seconds, end - 0.01));
   }
-  const end = Math.max(seconds, Number(other) + 0.01);
+  const end = Math.max(seconds, (opposite || 0) + 0.01);
   return end > duration - 0.01 ? "" : inputSeconds(end);
 }
 

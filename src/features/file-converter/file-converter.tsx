@@ -11,6 +11,7 @@ import {
   parsePageSelection,
   recommendedLimitMb,
   settingsKey,
+  typedSeconds,
   type ConverterMode,
   type ImageCrop,
   type ImageRotation,
@@ -63,7 +64,6 @@ export function FileConverter({ locale }: { locale: FileConverterLocale }) {
   const mediaPreviewTokenRef = useRef(0);
   const mediaPreviewFallbackRef = useRef(false);
   const mediaElementRef = useRef<HTMLMediaElement>(null);
-  const timesRef = useRef<HTMLFieldSetElement>(null);
   const [mode, setMode] = useState<ConverterMode>("media");
   const [files, setFiles] = useState<File[]>([]);
   const [imageTarget, setImageTarget] = useState<ImageTarget>("image/jpeg");
@@ -82,7 +82,8 @@ export function FileConverter({ locale }: { locale: FileConverterLocale }) {
   const [mediaPreviewStatus, setMediaPreviewStatus] = useState<"idle" | "ready" | "preparing" | "failed">("idle");
   const [mediaPreviewProgress, setMediaPreviewProgress] = useState(0);
   const [mediaPlayable, setMediaPlayable] = useState(false);
-  const [mediaDuration, setMediaDuration] = useState(0);
+  const [statedLength, setStatedLength] = useState(0);
+  const [soundLength, setSoundLength] = useState({ seconds: 0, exact: false });
   const [mediaCurrentTime, setMediaCurrentTime] = useState(0);
   const [mediaPlaying, setMediaPlaying] = useState(false);
   const [mediaWaveform, setMediaWaveform] = useState<number[]>([]);
@@ -105,13 +106,24 @@ export function FileConverter({ locale }: { locale: FileConverterLocale }) {
   });
   const currentResult = result?.files === files && result.settings === settings ? result : null;
   const countingPages = mode === "pdf" && pdfOperation !== "merge" && files.length > 0 && pdfPageCount === null;
+  const typedStart = typedSeconds(trimStart);
+  const typedEnd = typedSeconds(trimEnd);
+  const timesReadable = !Number.isNaN(typedStart) && !Number.isNaN(typedEnd);
+  // A player may state an estimate. Only the length of a sound file that was read to its end is exact:
+  // the sound in a video can be shorter than the video, and a preview is not the file itself.
+  const mediaDuration = soundLength.exact ? soundLength.seconds : Math.max(statedLength, soundLength.seconds);
   const durationKnown = mediaDuration > 0;
   const limitMb = files.length > 0 ? recommendedLimitMb(mode, hasTouchScreen()) : 0;
   const advisory = files.reduce((total, file) => total + file.size, 0) > limitMb * 1024 ** 2
     ? copy.largeFileWarning.replace("{limit}", `${limitMb} MB`)
     : "";
 
+  // Whoever leaves the page leaves its jobs: none of them may save a file later or run on into the next visit.
   useEffect(() => () => {
+    selectionTokenRef.current += 1;
+    conversionTokenRef.current += 1;
+    mediaPreviewTokenRef.current += 1;
+    terminateMediaEngine();
     if (resultUrlRef.current) URL.revokeObjectURL(resultUrlRef.current);
     if (mediaPreviewUrlRef.current) URL.revokeObjectURL(mediaPreviewUrlRef.current);
   }, []);
@@ -174,7 +186,8 @@ export function FileConverter({ locale }: { locale: FileConverterLocale }) {
     setMediaPreviewProgress(0);
     setMediaPlayable(false);
     mediaPreviewFallbackRef.current = false;
-    setMediaDuration(0);
+    setStatedLength(0);
+    setSoundLength({ seconds: 0, exact: false });
     setMediaCurrentTime(0);
     setMediaPlaying(false);
     setMediaWaveform([]);
@@ -256,14 +269,15 @@ export function FileConverter({ locale }: { locale: FileConverterLocale }) {
       const previewUrl = URL.createObjectURL(file);
       mediaPreviewUrlRef.current = previewUrl;
       setMediaPreview(previewUrl);
-      setMediaPreviewKind(file.type.startsWith("video/") || /\.(avi|mkv|mov|mp4|mpeg|mpg|webm)$/i.test(file.name) ? "video" : "audio");
+      const isVideo = file.type.startsWith("video/") || /\.(avi|mkv|mov|mp4|mpeg|mpg|webm)$/i.test(file.name);
+      setMediaPreviewKind(isVideo ? "video" : "audio");
       setMediaPreviewStatus("ready");
       setTrimStart("0");
       if (file.size <= 100 * 1024 ** 2) {
         void analyzeMediaWaveform(file).then(({ duration, peaks }) => {
           if (mediaPreviewTokenRef.current !== token) return;
           setMediaWaveform(peaks);
-          if (duration > 0) setMediaDuration(duration);
+          setSoundLength({ seconds: duration, exact: !isVideo && duration > 0 });
         }).catch(() => {});
       }
     } else {
@@ -320,20 +334,19 @@ export function FileConverter({ locale }: { locale: FileConverterLocale }) {
   }
 
   function showTypedTime(value: string) {
-    if (durationKnown && value !== "") seekMedia(Number(value));
+    const time = typedSeconds(value);
+    if (durationKnown && time !== null && !Number.isNaN(time)) seekMedia(time);
   }
 
   async function toggleSelectionPlayback() {
     const element = mediaElementRef.current;
-    if (!element || !durationKnown) return;
+    if (!element || !canPlay) return;
     if (!element.paused) {
       element.pause();
       setMediaPlaying(false);
       return;
     }
-    const start = Math.max(0, Number(trimStart || 0));
-    const end = trimEnd === "" ? mediaDuration : Math.min(mediaDuration, Number(trimEnd));
-    if (element.currentTime < start || element.currentTime >= end - 0.02) seekMedia(start);
+    if (element.currentTime < mediaSelectionStart || element.currentTime >= mediaSelectionEnd - 0.02) seekMedia(mediaSelectionStart);
     try {
       await element.play();
       setMediaPlaying(true);
@@ -344,7 +357,8 @@ export function FileConverter({ locale }: { locale: FileConverterLocale }) {
 
   async function prepareFallbackPreview() {
     if (!files[0] || mediaPreviewStatus !== "ready") return;
-    if (mediaPreviewFallbackRef.current) {
+    // The engine does one job at a time, so no preview is made beside a running conversion.
+    if (mediaPreviewFallbackRef.current || conversionActiveRef.current) {
       setMediaPreviewStatus("failed");
       return;
     }
@@ -365,7 +379,7 @@ export function FileConverter({ locale }: { locale: FileConverterLocale }) {
       if (previewBlob.size <= 100 * 1024 ** 2) {
         void analyzeMediaWaveform(previewBlob).then(({ duration, peaks }) => {
           if (mediaPreviewTokenRef.current !== token) return;
-          setMediaDuration(duration);
+          setSoundLength((measured) => measured.exact ? measured : { seconds: duration, exact: false });
           setMediaWaveform(peaks);
         }).catch(() => {});
       }
@@ -386,12 +400,10 @@ export function FileConverter({ locale }: { locale: FileConverterLocale }) {
       setMessage(copy.pdfMergeMinimum);
       return;
     }
-    const start = trimStart === "" ? 0 : Number(trimStart);
-    const end = trimEnd === "" ? null : Number(trimEnd);
+    const start = typedStart ?? 0;
+    const end = typedEnd;
     if (mode === "media") {
-      // The browser hands over nothing for a text it cannot read as a number, and nothing would mean the whole file.
-      const unreadable = Array.from(timesRef.current?.querySelectorAll("input") ?? []).some((input) => input.validity.badInput);
-      if (unreadable || [start, end ?? 0].some((time) => !Number.isFinite(time) || time < 0)) {
+      if (!timesReadable) {
         setMessage(copy.unreadableTime);
         return;
       }
@@ -399,7 +411,7 @@ export function FileConverter({ locale }: { locale: FileConverterLocale }) {
         setMessage(copy.invalidTrim);
         return;
       }
-      if (durationKnown && start >= mediaDuration) {
+      if (soundLength.exact && start >= mediaDuration) {
         setMessage(copy.startPastEnd);
         return;
       }
@@ -504,10 +516,21 @@ export function FileConverter({ locale }: { locale: FileConverterLocale }) {
         : copy.cropOriginal;
   // Infinity stands for the end of a recording whose length is not known.
   const mediaEnd = durationKnown ? mediaDuration : Infinity;
-  const mediaSelectionStart = Math.max(0, Math.min(mediaEnd, Number(trimStart) || 0));
-  const mediaSelectionEnd = trimEnd === ""
+  const mediaSelectionStart = Math.min(mediaEnd, typedStart || 0);
+  const mediaSelectionEnd = typedEnd === null || Number.isNaN(typedEnd)
     ? mediaEnd
-    : Math.max(mediaSelectionStart, Math.min(mediaEnd, Number(trimEnd) || 0));
+    : Math.max(mediaSelectionStart, Math.min(mediaEnd, typedEnd));
+  // The words name what is saved: the times as typed, and an open end as the end of the file. How much that is
+  // stands beside them only where it is known; a length that the player states is called "about".
+  const mediaSelectionLength = mediaSelectionEnd - mediaSelectionStart;
+  const typedClock = (time: number) => Number.isNaN(time) ? "?" : mediaClock(time);
+  const statedClock = (seconds: number) => soundLength.exact ? mediaClock(seconds) : copy.aboutLength.replace("{length}", mediaClock(seconds));
+  const selectionLength = !timesReadable || mediaSelectionLength <= 0 || mediaSelectionLength === Infinity
+    ? ""
+    : typedEnd !== null && typedEnd <= mediaEnd
+      ? mediaClock(mediaSelectionLength)
+      : typedEnd === null || soundLength.exact ? statedClock(mediaSelectionLength) : "";
+  const canPlay = durationKnown && mediaPlayable && mediaPreviewStatus === "ready" && timesReadable && mediaSelectionLength > 0;
   const mediaTimelineStyle = {
     "--selection-start": `${durationKnown ? mediaSelectionStart / mediaDuration * 100 : 0}%`,
     "--selection-end": `${durationKnown ? mediaSelectionEnd / mediaDuration * 100 : 100}%`,
@@ -701,13 +724,13 @@ export function FileConverter({ locale }: { locale: FileConverterLocale }) {
                   onLoadedMetadata={(event) => {
                     const duration = event.currentTarget.duration;
                     setMediaPlayable(true);
-                    if (Number.isFinite(duration) && duration > 0) setMediaDuration(duration);
+                    if (Number.isFinite(duration) && duration > 0) setStatedLength(duration);
                   }}
                   onDurationChange={(event) => {
-                    if (Number.isFinite(event.currentTarget.duration) && event.currentTarget.duration > 0) setMediaDuration(event.currentTarget.duration);
+                    if (Number.isFinite(event.currentTarget.duration) && event.currentTarget.duration > 0) setStatedLength(event.currentTarget.duration);
                   }}
                   onTimeUpdate={(event) => {
-                    const end = trimEnd === "" ? event.currentTarget.duration : Number(trimEnd);
+                    const end = typedEnd || event.currentTarget.duration;
                     if (event.currentTarget.currentTime >= end - 0.015) {
                       event.currentTarget.pause();
                       event.currentTarget.currentTime = end;
@@ -731,13 +754,13 @@ export function FileConverter({ locale }: { locale: FileConverterLocale }) {
                   onLoadedMetadata={(event) => {
                     const duration = event.currentTarget.duration;
                     setMediaPlayable(true);
-                    if (Number.isFinite(duration) && duration > 0) setMediaDuration(duration);
+                    if (Number.isFinite(duration) && duration > 0) setStatedLength(duration);
                   }}
                   onDurationChange={(event) => {
-                    if (Number.isFinite(event.currentTarget.duration) && event.currentTarget.duration > 0) setMediaDuration(event.currentTarget.duration);
+                    if (Number.isFinite(event.currentTarget.duration) && event.currentTarget.duration > 0) setStatedLength(event.currentTarget.duration);
                   }}
                   onTimeUpdate={(event) => {
-                    const end = trimEnd === "" ? event.currentTarget.duration : Number(trimEnd);
+                    const end = typedEnd || event.currentTarget.duration;
                     if (event.currentTarget.currentTime >= end - 0.015) {
                       event.currentTarget.pause();
                       event.currentTarget.currentTime = end;
@@ -766,8 +789,8 @@ export function FileConverter({ locale }: { locale: FileConverterLocale }) {
 
               <div className="converter-media-time" data-testid="media-duration" data-seconds={mediaDuration}>
                 <span>{copy.selection}</span>
-                <strong>{mediaClock(mediaSelectionStart)} — {mediaSelectionEnd === Infinity ? copy.fileEnd : mediaClock(mediaSelectionEnd)}</strong>
-                {mediaSelectionEnd !== Infinity && <small>{mediaClock(mediaSelectionEnd - mediaSelectionStart)}</small>}
+                <strong>{typedClock(typedStart ?? 0)} — {typedEnd === null ? copy.fileEnd : typedClock(typedEnd)}</strong>
+                {selectionLength && <small>{selectionLength}</small>}
               </div>
 
               <div
@@ -822,7 +845,7 @@ export function FileConverter({ locale }: { locale: FileConverterLocale }) {
                 <button
                   type="button"
                   data-testid="media-play-selection"
-                  disabled={!durationKnown || !mediaPlayable || mediaPreviewStatus !== "ready"}
+                  disabled={!canPlay}
                   onClick={() => void toggleSelectionPlayback()}
                 >
                   <span aria-hidden="true">
@@ -835,16 +858,16 @@ export function FileConverter({ locale }: { locale: FileConverterLocale }) {
                   {mediaPlaying ? copy.pausePreview : copy.playSelection}
                 </button>
                 <output data-testid="media-current-time" data-seconds={mediaCurrentTime} aria-live="off">
-                  {mediaClock(mediaCurrentTime)} / {mediaClock(mediaDuration)}
+                  {mediaClock(mediaCurrentTime)} / {durationKnown ? statedClock(mediaDuration) : "?"}
                 </output>
               </div>
 
-              <fieldset ref={timesRef} className="converter-trim">
+              <fieldset className="converter-trim">
                 <legend>{copy.preciseTimes}</legend>
-                <label><span>{copy.trimStart}</span><input data-testid="trim-start" disabled={busy} type="number" min="0" max={mediaSelectionEnd === Infinity ? undefined : mediaSelectionEnd} step="0.01" inputMode="decimal" value={trimStart} onChange={(event) => editTrimBoundary("start", event.target.value)} onBlur={(event) => showTypedTime(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></label>
-                <label><span>{copy.trimEnd}</span><input data-testid="trim-end" disabled={busy} type="number" min={mediaSelectionStart} max={durationKnown ? mediaDuration : undefined} step="0.01" inputMode="decimal" placeholder={copy.fileEnd} value={trimEnd} onChange={(event) => editTrimBoundary("end", event.target.value)} onBlur={(event) => showTypedTime(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></label>
+                <label><span>{copy.trimStart}</span><input data-testid="trim-start" disabled={busy} type="text" inputMode="decimal" autoComplete="off" value={trimStart} onChange={(event) => editTrimBoundary("start", event.target.value)} onBlur={(event) => showTypedTime(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></label>
+                <label><span>{copy.trimEnd}</span><input data-testid="trim-end" disabled={busy} type="text" inputMode="decimal" autoComplete="off" placeholder={copy.fileEnd} value={trimEnd} onChange={(event) => editTrimBoundary("end", event.target.value)} onBlur={(event) => showTypedTime(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></label>
               </fieldset>
-              {durationKnown && <p className="converter-preview-note">{copy.previewHint}</p>}
+              {canPlay && <p className="converter-preview-note">{copy.previewHint}</p>}
             </section>
             <div className="converter-option-grid">
               <label>

@@ -81,7 +81,10 @@ const wavPath = join(temporary, "tone.wav");
 await writeFile(wavPath, wavFixture());
 const flacPath = join(temporary, "tone.flac");
 const mkvPath = join(temporary, "tone.mkv");
+// Like a browser's own recording, this file does not say how long it is (FFmpeg: -c:a libopus -live 1).
+const endlessPath = join(temporary, "recording.webm");
 await Promise.all([
+  writeFile(endlessPath, Buffer.from("GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwH/////////EU2bdKtNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIG7TbuMU6uEElTDZ1OsggEl7AEAAAAAAABoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmlSrXsYMPQkBNgIRMYXZmV0GETGF2ZhZUrmvlrgEAAAAAAABc14EBc8WIAAAAAAAAAAGcgQAitZyDdW5kiIEAhoZBX09QVVNWqoNjLqBWu4QExLQAg4EC4ZGfgQG1iEDncAAAAAAAYmSBEGOik09wdXNIZWFkAQE4AYC7AAAAAAASVMNnrXNzqmPAi2PFiAAAAAAAAAABZ8iZRaOHRU5DT0RFUkSHjExhdmMgbGlib3B1cx9DtnVC7ueBAKPJgQAAgHiCAbdsRyTqAkZv+rYDjIE01uheAesbsV7vyXgY8gqzIUHM0aaf4Yqbhp1rgeoEnutAiitHUCgJ0EZTAHRNtp96w/QA+aO/gQAVgHijP/esmIUDXCYKV5+K8o09bIVMwBPqQbZh53f7dxTMWHWvNRLH9wshBXhb4UZ4svXifY+1ePppKdPLo7aBACmAeJujElFFAKzjUZtzIbzvkYf9xoYkZjRJyLfYYOyuGQ16hsiSDl+FlUmChd1GPvaUKYuju4EAPYB4m6MRtBy/UiiBezmWuWR9rnAX1N7fcFaVORBbFQ/O0UoSEsPPQg+XUCym9WlXzffTW861RJUCo7aBAFGAeJujX3Wc/Ekzv3Gtj3Z82Pq8kwmZjM2lWPfbnOSnVPmLENDRbD6vqb1whI1O6meMI0ujtoEAZYB4m6MSU6pIepxkBcAZWxDEZunhjVEMwCfRUUPmZxEArmEnBwLjy+ZXRKf2k1fJSINSo6OzgQB5gHibo191nPxF716VElxffwytIzcZwY6mzukzsvtm/vOpedow/dAE/ntZBPrZKc4Lo7aBAI2AeJujElFFAKzioGeYMhY20JhA2q2Yi8K6PEev33V+5e1ja7Ez8i2oQAozc2Ohok40sAGjtIEAoYB4m6MSVs4f6hEeLVwsEak3raJych2zKoVb1kS5ElFv+vW5C24SW4CKiBNaT9ZFtF2jrYEAtYBImysfdZz8STOyU3nE0rzGfspP+zQH1ChYyoZcEqC+igyFwapBU3ywoqOxgQDJgEibKtJRRP3BE+FTYbX3zNaaMjYoiABxTlNZsDVxHKT5iFx7wU7bTTQ6ciO3fqOygQDdgEibKx91nPxJSi+6efHPbIjKT2qJgjRG9pCgXHiQ8ygoVy/8U1D0SDlPUk8io0Cgv6G3gQDxAEibu5AHdQsf9Z6BuE+YHGWd9JcqwVpEWEHH4lCvq2vtboJAvP3bhv8nQWbfzLJ/W7fSgHWigzVn4A==", "base64")),
   writeFile(flacPath, Buffer.from("ZkxhQwAAACICQAJAAADpAADpAfQA8AAAAZCy9exxNKc2Tq8mNqiupA+jhAAALg0AAABMYXZmNjAuMTYuMTAwAQAAABUAAABlbmNvZGVyPUxhdmY2MC4xNi4xMDD/+HQIAAGPJE4BIgU/CkgNtg/BD8QODAqP5jFGjwxrP9/AEH+MYUE+rwigEg9Mna73aeiOqCKCCKEEqUCIGQOFkTTIqQlgmiemmFpCyKAnTELDCYSYEEkRy4TCUKKhGtaSyAMISkogUQpMDIZjLTVhGJQmIjLTWhYRhYoWWRhDJpZElCFYuWTUwRhQli4mJNcqFgjBMtJq4RgBhgYRAI2QQ8hQhiTE8jK4olEkuIYhNFYLLCyxetZMJhAgGGBGbKSYGQzGWmsQwIxKC0lZemgQIUKJAhRoMSFBhQ5E+xl9K5GOo9ApgF6E0w==", "base64")),
   writeFile(mkvPath, Buffer.from("GkXfo6NChoEBQveBAULygQRC84EIQoKIbWF0cm9za2FCh4EEQoWBAhhTgGcBAAAAAAAFvBFNm3TAv4SjsxesTbuLU6uEFUmpZlOsgaFNu4tTq4QWVK5rU6yB8U27jFOrhBJUw2dTrIIBUE27jFOrhBxTu2tTrIIFoOwBAAAAAAAAUwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFUmpZsu/hCFNqCIq17GDD0JATYCNTGF2ZjYwLjE2LjEwMFdBjUxhdmY2MC4xNi4xMDBzpJDnfdXEfsU0n97/K015ggK5RImIQGZAAAAAAAAWVK5r2r+EgALlMq4BAAAAAAAAS9eBAXPFiF61epaXxlJknIEAIrWcg3VuZIiBAIaFQV9BQUNWqoQHoSAAg4EC4ZGfgQG1iEC/QAAAAAAAYmSBIFXugQBjooUViFblABJUw2dAf7+EJNj7yHNzoGPAgGfImkWjh0VOQ09ERVJEh41MYXZmNjAuMTYuMTAwc3PTY8CLY8WIXrV6lpfGUmRnyJ5Fo4dFTkNPREVSRIeRTGF2YzYwLjMxLjEwMiBhYWNnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAwLjE3ODAwMDAwMAAfQ7Z1Q8W/hGL3c83ngQCjQkyBAACA3gIATGF2YzYwLjMxLjEwMgACPGhcIOySPYU5uk3e+Jz1dV3xO+OucnVRvrmkif/0DSmOYtmXd/v9bXjz10BmbML65DtrljKPNKZtjLDc3+/vKG3FmzI2E0lpXd9w5i95/2/kylzDzn/91FPO6uAf9uXfDqhLM6pRSSWCgXVtKIYJ5O7kiUmBKkKuj0JG/vZNFK5+OilofVPu0qC6K6h01Rt7wmHX6SuAUtiub9K7vjGntofmdAyFhum8i5uj2jrwhUgx/JNJ0cbQeLoNVOfDfClEgefk16MaJgrEptfhryWqzA8cJazmUQokuGOEoiCIKjn4a+9KzMHFHt2FNLfKzzlOLSnUhTkgnKYwU4NKelK+q3ZLT0vqnt2FNLfKzz2zi3S+WLeoqJb9JjPbOLSnKjzlOpymMFAIpqAQUAanLBdRUSnmA5RODZrd2Ve13d2D2ukqF3d2D2uk7BcUiGXSSC66RAuxkHtdJILsZBTdJ8xtuktZcnyG26S0bUyC+5PzG0SGv2p8hexJlkPyy/t5IfrT+s5DzP8DifjD8wpP9WX5OSf5Ev1ME/zs+9yHqft5D5D/n4IfsF/J6Q/Ch+X4h+NvKk/qt8zCf1Q/QaT/Yd+RYn9X/wOEvs96cIfh/+9pD7V/nLIfrJ/FkQ+F3yKI/Gf42E/yb/i6J/dP8pBP9In4Nyfb+mEvD3z+Ifm5/KeQ+6P4lCH5mftkT7N6nJ9d+o5P8735myf23+6BP8bn03Ie0PnsQ+Dn2FIfnn/OUQ+zf0AIff35KcCjQWqBAICAARg0KLZqMziSAAAJJvjfGcNyISwmxW1WIuu5zlL6ms21WKXI5ztNZEs21ZVDPPHeq40xkurYtDm7n3YuKqlhcbd1YVjeYfuPeMe7q/1Y+B6VcedSkVMItRWiyVK2SoiItmkZsKsS+TEhDJCB6U7+3f/3+jacN6t8FtxvI9V4y+psVtVicvOJsKl1JT0cUlkZ1SAybNihWLVScM2VFFh5MBpxxmKvDAWxxmSvDBzpxmR8MHNsZkKvBwbHFirwkFscWKvCQWxxYHdxNmYHfBzpxmR8MHBmZCd3BmZirwkFqcWJ8JBNmYHdxNmZHwwc6cZkfDBwbGZCrwcWxxYq8JBb4b99GT4d9y+G8/u/8Qe8Pxmz+7/wb30ZPh33m+G/fQ/8J9y+M2f3f+IPeHJmd95vhv30ZPhPuXw3n0P/CfeH4zO+5/g3vDkzO+83w376H/hPuXw3n0P/EHvDkzO+83w3n0P/CfeHJxxTu2uXv4RY4hopu4+zgQC3iveBAfGCAdXwgQk=", "base64")),
 ]);
@@ -113,8 +116,8 @@ async function pageWidths(path) {
 }
 
 // Sun audio under a video's name: FFmpeg reads it, no browser plays it.
-function auFixture() {
-  const samples = 2000;                     // 0.25 s at 8000 Hz, as in the WAV
+function auFixture(seconds) {
+  const samples = 8000 * seconds;
   const buffer = Buffer.alloc(24 + samples * 2);
   buffer.write(".snd", 0);
   [24, samples * 2, 3, 8000, 1].forEach((value, index) => buffer.writeUInt32BE(value, 4 + index * 4));
@@ -124,7 +127,9 @@ function auFixture() {
   return buffer;
 }
 const auPath = join(temporary, "tone.avi");
-await writeFile(auPath, auFixture());
+await writeFile(auPath, auFixture(0.25));    // as long as the WAV
+const longAuPath = join(temporary, "long.avi");
+await writeFile(longAuPath, auFixture(1200));
 
 function wavSeconds(bytes) {
   const data = bytes.indexOf("data", 12, "latin1");
@@ -150,7 +155,7 @@ try {
   await page.setViewport({ width: 1100, height: 900, deviceScaleFactor: 1 });
   await page.goto(`${origin}/en`, { waitUntil: "networkidle2", timeout: 30_000 });
   assert.equal(await page.title(), "LocalConvert");
-  assert.match(await page.$eval(".converter-device-card", (element) => element.textContent || ""), /files are not uploaded.*stays there until you delete it/is);
+  assert.match(await page.$eval(".converter-device-card", (element) => element.textContent || ""), /files are not uploaded.*choose Save file.*a copy you save stays on your device until you delete it/is);
   assert.match(await page.$eval(".converter-task-heading", (element) => element.textContent || ""), /MKV.*AVI.*FLAC.*OGG.*AAC/i);
   assert.doesNotMatch(await page.$eval(".local-converter", (element) => element.textContent || ""), /\bmom\b/i);
   assert.equal(
@@ -355,6 +360,12 @@ try {
     (elements) => ({ count: elements.length, open: elements.filter((element) => !element.disabled).map((element) => element.dataset.testid) }),
   );
 
+  await typeInto("pdf-pages", "9");
+  await page.click('[data-testid="converter-submit"]');
+  await page.waitForFunction(() => /valid pages/.test(document.querySelector(".converter-actions").textContent));
+  await typeInto("pdf-pages", "2");
+  assert.deepEqual(await offered(), { link: true, message: true }, "the page still says the pages are wrong after they were corrected");
+
   let release = await holdReading();
   await clearDownloads();
   await page.click('[data-testid="converter-submit"]');
@@ -374,11 +385,27 @@ try {
     submit: !document.querySelector('[data-testid="converter-submit"]').disabled,
   }));
   assert.deepEqual(whileCounting, { pages: "", count: null, submit: false }, "the new file can be converted with the old page count");
+  await page.evaluate(() => {
+    const dropped = new DataTransfer();
+    dropped.items.add(new File(["notes"], "notes.txt", { type: "text/plain" }));
+    document.querySelector(".converter-dropzone").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dropped }));
+  });
+  await page.waitForFunction(() => /not supported/.test(document.querySelector(".converter-actions").textContent));
+  assert.match(await page.$eval(".converter-files", (element) => element.textContent), /second\.pdf/);
   await release();
-  await page.waitForFunction(() => document.querySelector('[data-testid="pdf-pages"]').value === "1-3");
+  await page.waitForFunction(() => document.querySelector('[data-testid="pdf-pages"]').value === "1-3", { timeout: 10_000 })
+    .catch(() => assert.fail("a file that was not accepted stopped the page count of the one before it"));
   await clearDownloads();
   await page.click('[data-testid="converter-submit"]');
   assert.deepEqual(await pageWidths(await waitForDownload()), [201, 202, 203]);
+  const repairedPath = join(temporary, "repaired.pdf");
+  await writeFile(repairedPath, "not a PDF yet");
+  await (await page.$('[data-testid="converter-input"]')).uploadFile(repairedPath);
+  await page.waitForFunction(() => /not supported/.test(document.querySelector(".converter-actions").textContent));
+  await writeFile(repairedPath, await readFile(pdfFirstPath));
+  await (await page.$('[data-testid="converter-input"]')).uploadFile(repairedPath);
+  await page.waitForFunction(() => document.querySelector('[data-testid="pdf-pages"]')?.value === "1-2", { timeout: 10_000 })
+    .catch(() => assert.fail("the same file cannot be chosen again after it was repaired"));
   console.log("PASS: a saved PDF belongs to the file and the pages on the page");
 
   await page.select('[data-testid="pdf-operation"]', "rotate");
@@ -479,16 +506,107 @@ try {
       assert.equal(outputBytes.subarray(4, 8).toString(), "ftyp");
     }
   }
+  await (await page.$('[data-testid="converter-input"]')).uploadFile(endlessPath);
+  await page.waitForSelector('[data-testid="converter-submit"]:not([disabled])', { timeout: 10_000 })
+    .catch(() => assert.fail("a recording that does not say how long it is cannot be converted"));
+  await page.select('[data-testid="converter-target"]', "wav");
+  await clearDownloads();
+  await page.click('[data-testid="converter-submit"]');
+  const recorded = wavSeconds(await readFile(await waitForDownload()));
+  assert.ok(Math.abs(recorded - 0.25) < 0.03, `the recording lasts 0.25 s, the saved file ${recorded} s`);
   console.log("PASS: audio trim, bitrate profiles, and media formats");
+
+  async function freshPage(prepare) {
+    const other = await browser.newPage();
+    const otherSession = await other.createCDPSession();
+    await otherSession.send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
+    if (prepare) await other.evaluateOnNewDocument(prepare);
+    await other.goto(`${origin}/en`, { waitUntil: "networkidle2", timeout: 30_000 });
+    return other;
+  }
+  const choose = async (target, path) => (await target.$('[data-testid="converter-input"]')).uploadFile(path);
+  const convertible = (target, problem) => target.waitForSelector('[data-testid="converter-submit"]:not([disabled])', { timeout: 60_000 })
+    .catch(() => assert.fail(problem));
+  async function savedSeconds(target) {
+    await target.select('[data-testid="converter-target"]', "wav");
+    await clearDownloads();
+    await target.click('[data-testid="converter-submit"]');
+    return wavSeconds(await readFile(await waitForDownload()));
+  }
+  async function refused(target, words, problem) {
+    await clearDownloads();
+    await target.click('[data-testid="converter-submit"]');
+    await target.waitForFunction((reason) => document.querySelector(".converter-actions").textContent.includes(reason), { timeout: 20_000 }, words)
+      .catch(() => assert.fail(problem));
+    assert.equal(await target.$(".converter-result"), null, problem);
+  }
+
+  // The player may only estimate the length at first, as it does for sound without a header that states it.
+  const estimated = await freshPage(() => {
+    const real = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "duration");
+    Object.defineProperty(HTMLMediaElement.prototype, "duration", { get() { return Math.min(0.1, real.get.call(this)); } });
+  });
+  await choose(estimated, wavPath);
+  await convertible(estimated, "the sound file cannot be converted");
+  const whole = await savedSeconds(estimated);
+  assert.ok(Math.abs(whole - 0.25) < 0.002, `nobody typed an end, and the file was cut at an estimated length: ${whole} of 0.25 s`);
+  await estimated.close();
+
+  // The preview of a long file is still being made when another file takes its place.
+  const replaced = await freshPage();
+  await choose(replaced, longAuPath);
+  await replaced.waitForFunction(() => parseFloat(document.querySelector(".converter-preview-state span")?.style.width) > 4, { timeout: 60_000 });
+  await choose(replaced, auPath);
+  await convertible(replaced, "the file that took the place of another cannot be converted");
+  assert.equal(await replaced.$(".converter-preview-error"), null, "the preview of the file before spoiled the preview of this one");
+  const second = await savedSeconds(replaced);
+  assert.ok(Math.abs(second - 0.25) < 0.002, `the second file lasts 0.25 s, the saved file ${second} s`);
+  await replaced.close();
+
+  // A preview was made and does not play here either: there is nothing left to wait for.
+  const silent = await freshPage(() => {
+    const make = URL.createObjectURL;
+    URL.createObjectURL = (blob) => make.call(URL, blob.type === "audio/mpeg" ? new Blob(["no sound"], { type: blob.type }) : blob);
+  });
+  await choose(silent, auPath);
+  await silent.waitForSelector(".converter-preview-error", { timeout: 60_000 })
+    .catch(() => assert.fail("a preview that does not play leaves the page waiting for good"));
+  await convertible(silent, "a preview that does not play keeps the conversion shut");
+  await silent.close();
+
+  // Cancelled before the engine's own script has arrived: nothing may go on out of sight.
+  const canceled = await freshPage(() => {
+    const Engine = Worker;
+    window.engines = 0;
+    window.Worker = class extends Engine { constructor(...given) { super(...given); window.engines += 1; } };
+  });
+  await choose(canceled, wavPath);
+  await convertible(canceled, "the sound file cannot be converted");
+  const held = [];
+  const hold = (request) => { if (request.resourceType() === "script") held.push(request); else void request.continue(); };
+  await canceled.setRequestInterception(true);
+  canceled.on("request", hold);
+  await canceled.click('[data-testid="converter-submit"]');
+  await canceled.waitForSelector('[data-testid="converter-cancel"]');
+  for (let tries = 0; held.length === 0 && tries < 100; tries += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(held.length > 0, "the engine's script was not asked for");
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  await canceled.click('[data-testid="converter-cancel"]');
+  canceled.off("request", hold);
+  await Promise.all(held.map((request) => request.continue()));
+  await canceled.setRequestInterception(false);
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  assert.equal(await canceled.evaluate(() => window.engines), 0, "a canceled conversion goes on out of sight");
+  assert.ok(Math.abs(await savedSeconds(canceled) - 0.25) < 0.002);
+  assert.equal(await canceled.evaluate(() => window.engines), 1, "the count of engines does not work, so the check before it says nothing");
+  await canceled.close();
+  console.log("PASS: a saved recording is whole and belongs to the file on the page");
 
   // The browser cannot play the file. The page's first message to the engine waits for the test, so the times are typed
   // before any length is known; sent on with a file that is not there, it leaves the length unknown for good. (Held as a
   // network request instead, the engine's file sometimes never arrived after it was let go.)
   async function unplayable(answer) {
-    const other = await browser.newPage();
-    const otherSession = await other.createCDPSession();
-    await otherSession.send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
-    await other.evaluateOnNewDocument(() => {
+    const other = await freshPage(() => {
       const send = Worker.prototype.postMessage;
       let first = true;
       Worker.prototype.postMessage = function (message, ...rest) {
@@ -497,14 +615,14 @@ try {
         window.startEngine = (changes) => send.call(this, { ...message, data: { ...message.data, ...changes } }, ...rest);
       };
     });
-    await other.goto(`${origin}/en`, { waitUntil: "networkidle2", timeout: 30_000 });
-    await (await other.$('[data-testid="converter-input"]')).uploadFile(auPath);
+    await choose(other, auPath);
     await other.waitForFunction(() => Boolean(window.startEngine));
     const changes = answer === "engine" ? {} : { wasmURL: "/ffmpeg/not-there.wasm" };
     return { other, answer: () => other.evaluate((given) => window.startEngine(given), changes) };
   }
   async function typeTime(target, testId, value) {
-    await target.focus(`[data-testid="${testId}"]`);
+    await target.$eval(`[data-testid="${testId}"]`, (element) => element.select());
+    await target.keyboard.press("Backspace");
     await target.keyboard.type(value);
     await target.keyboard.press("Tab");
   }
@@ -515,35 +633,52 @@ try {
   }));
 
   const late = await unplayable("engine");
-  await typeTime(late.other, "trim-end", "0.15");
+  await typeTime(late.other, "trim-start", "5");
+  await typeTime(late.other, "trim-end", "9");
+  const early = await times(late.other);
+  assert.deepEqual([early.start, early.end], ["5", "9"], "a typed time was measured against a length that is not known yet");
   await late.answer();
   await late.other.waitForFunction(
     () => Number(document.querySelector('[data-testid="media-duration"]').dataset.seconds) > 0.2,
     { timeout: 60_000 },
   );
-  assert.equal((await times(late.other)).end, "0.15", "the preview that came later replaced the typed end");
+  await convertible(late.other, "the file cannot be converted");
+  const typed = await times(late.other);
+  assert.deepEqual([typed.start, typed.end], ["5", "9"], "the preview that came later replaced a typed time");
+  await refused(late.other, "before the end of the file", "a start beyond the end of the file was sent to the conversion");
+  await typeTime(late.other, "trim-start", "7");
+  assert.equal((await times(late.other)).start, "7", "a typed time was changed without a word");
+  await refused(late.other, "before the end of the file", "a start beyond the known end was sent to the conversion");
+  await typeTime(late.other, "trim-start", "0.05");
+  assert.doesNotMatch(await late.other.$eval(".converter-actions", (element) => element.textContent), /before the end/, "the page still says the time is wrong after it was corrected");
+  await typeTime(late.other, "trim-end", "1e");
+  await refused(late.other, "in seconds", "a time that is no number was taken for the end of the file");
+  await typeTime(late.other, "trim-end", "9");
+  const corrected = await savedSeconds(late.other);
+  assert.ok(Math.abs(corrected - 0.2) < 0.002, `asked for everything after 0.05 s, got ${corrected} of 0.25 s`);
   await late.other.close();
 
   const { other: unknown, answer } = await unplayable("error");
   await answer();
   await unknown.waitForSelector(".converter-preview-error");
-  await unknown.$eval('[data-testid="trim-start"]', (element) => element.select());
   await typeTime(unknown, "trim-start", "0.05");
   await typeTime(unknown, "trim-end", "");
   assert.deepEqual(await times(unknown), { start: "0.05", end: "", shown: "0:00.05 — end of the file" });
   assert.equal(await unknown.$$eval(".converter-media-timeline input", (handles) => handles.every((handle) => handle.disabled)), true);
   assert.doesNotMatch(await unknown.$eval(".local-converter", (element) => element.textContent), /Drag either handle/, "the page tells people to drag handles that are switched off");
-  await unknown.select('[data-testid="converter-target"]', "wav");
-  await clearDownloads();
-  await unknown.click('[data-testid="converter-submit"]');
-  const fromTypedStart = wavSeconds(await readFile(await waitForDownload()));
+  const fromTypedStart = await savedSeconds(unknown);
   assert.ok(Math.abs(fromTypedStart - 0.2) < 0.002, `asked for everything after 0.05 s, got ${fromTypedStart} of 0.25 s`);
   await typeTime(unknown, "trim-end", "0.15");
   assert.deepEqual(await times(unknown), { start: "0.05", end: "0.15", shown: "0:00.05 — 0:00.15" });
-  await clearDownloads();
-  await unknown.click('[data-testid="converter-submit"]');
-  const typedRange = wavSeconds(await readFile(await waitForDownload()));
+  const typedRange = await savedSeconds(unknown);
   assert.ok(Math.abs(typedRange - 0.1) < 0.002, `asked for 0.1 s, got ${typedRange} s`);
+  await typeTime(unknown, "trim-start", "5");
+  await typeTime(unknown, "trim-end", "");
+  for (const format of ["wav", "mp3", "m4a"]) {
+    await unknown.select('[data-testid="converter-target"]', format);
+    await refused(unknown, "before the end of the file", `a start beyond the end gave an empty ${format.toUpperCase()} file`);
+    await typeTime(unknown, "trim-start", "5");
+  }
   await unknown.close();
   console.log("PASS: typed times hold without a playable preview");
 
@@ -557,7 +692,15 @@ try {
   await (await page.$$(".converter-files button"))[1].click();
   await page.waitForFunction(() => document.querySelectorAll(".converter-files button").length === 1);
   assert.equal(await page.$(".converter-advisory"), null, "the page warns about a file that is not selected any more");
-  console.log("PASS: size advice follows the selection");
+  await (await page.$$('[role="tab"]'))[3].click();
+  const damagedPath = join(temporary, "damaged.png");
+  await writeFile(damagedPath, "not a picture");
+  await (await page.$('[data-testid="converter-input"]')).uploadFile(damagedPath);
+  await page.waitForFunction(() => /not supported/.test(document.querySelector(".converter-actions").textContent));
+  await page.click(".converter-files button");
+  await page.waitForFunction(() => !document.querySelector(".converter-files"));
+  assert.doesNotMatch(await page.$eval(".converter-actions", (element) => element.textContent), /not supported/, "the page still complains about a file that was removed");
+  console.log("PASS: advice and complaints follow the selection");
 
   assert.deepEqual(uploadRequests, [], "converter made a non-read network request");
   assert.deepEqual(clientErrors, []);

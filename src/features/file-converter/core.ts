@@ -73,17 +73,16 @@ export function inputSeconds(seconds: number): string {
   return String(Math.round(Math.max(0, seconds) * 1000) / 1000);
 }
 
-// The value a time field holds once the person leaves it. A duration of 0 means it is not known
-// (the browser cannot play the file): then there is nothing to measure against and the typed time stays.
-export function settledTrim(boundary: "start" | "end", typed: string, other: string, duration: number): string {
-  if (typed === "") return boundary === "start" ? "0" : duration > 0 ? inputSeconds(duration) : "";
-  const seconds = Number(typed);
-  if (duration <= 0) return seconds < 0 ? "0" : typed;
+// Where a dragged handle may stand: inside the recording, and never past the other handle.
+// The end handle at the very end leaves the end open, so nothing is cut off should the stated length be too short.
+// Only handles are held back like this. A typed time stays as typed; the conversion takes it or says why not.
+export function handleTime(boundary: "start" | "end", seconds: number, other: string, duration: number): string {
   if (boundary === "start") {
-    const end = other === "" ? duration : Number(other);
+    const end = other === "" ? duration : Math.min(duration, Number(other));
     return inputSeconds(Math.min(seconds, end - 0.01));
   }
-  return inputSeconds(Math.min(duration, Math.max(seconds, Number(other) + 0.01)));
+  const end = Math.max(seconds, Number(other) + 0.01);
+  return end > duration - 0.01 ? "" : inputSeconds(end);
 }
 
 // Above this many MB the page advises caution. Never a hard limit.

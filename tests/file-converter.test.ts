@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
   acceptsFile,
+  handleTime,
   imageOutputSize,
   imageTargets,
   mediaBitrates,
@@ -10,7 +11,6 @@ import {
   parsePageSelection,
   recommendedLimitMb,
   settingsKey,
-  settledTrim,
 } from "../src/features/file-converter/core";
 
 test("converter exposes only meaningful tested targets", () => {
@@ -43,24 +43,15 @@ test("PDF page selections and image edits are deterministic", () => {
   assert.deepEqual(imageOutputSize(4000, 3000, "16:9", 1280, 90), { width: 720, height: 1280 });
 });
 
-test("a time field keeps what was typed while the length of the recording is unknown", () => {
-  // The start alone, with no end yet: this became 0, and the audio before it was kept.
-  assert.equal(settledTrim("start", "12.5", "", 0), "12.5");
-  assert.equal(settledTrim("end", "20", "12.5", 0), "20");
-  assert.equal(settledTrim("end", "", "12.5", 0), "", "an empty end means the end of the recording");
-  assert.equal(settledTrim("start", "", "", 0), "0");
-  assert.equal(settledTrim("start", "-3", "", 0), "0");
-  // An impossible pair stays visible, and the conversion refuses it.
-  assert.equal(settledTrim("end", "5", "12.5", 0), "5");
-});
-
-test("a time field stays inside a recording of known length", () => {
-  assert.equal(settledTrim("start", "12.5", "", 10), "9.99");
-  assert.equal(settledTrim("start", "4", "8", 10), "4");
-  assert.equal(settledTrim("start", "9", "8", 10), "7.99");
-  assert.equal(settledTrim("end", "30", "4", 10), "10");
-  assert.equal(settledTrim("end", "3", "4", 10), "4.01");
-  assert.equal(settledTrim("end", "", "4", 10), "10");
+test("a dragged handle stays inside the recording and never passes the other one", () => {
+  assert.equal(handleTime("start", 4, "8", 10), "4");
+  assert.equal(handleTime("start", 9, "8", 10), "7.99");
+  assert.equal(handleTime("start", 10, "", 10), "9.99", "an empty end means the end of the recording");
+  assert.equal(handleTime("start", 10, "30", 10), "9.99", "an end typed beyond the recording is no room for the start");
+  assert.equal(handleTime("end", 9.5, "4", 10), "9.5");
+  assert.equal(handleTime("end", 10, "4", 10), "", "at the very end nothing is cut off");
+  assert.equal(handleTime("end", 3, "30", 10), "", "a start typed beyond the recording leaves no room for the end");
+  assert.equal(handleTime("end", 3, "4", 10), "4.01");
 });
 
 test("a saved file belongs to exactly the settings it was made with", () => {
@@ -80,7 +71,7 @@ test("a saved file belongs to exactly the settings it was made with", () => {
     const changed = { ...settings, [mode]: { ...settings[mode], ...change } };
     assert.notEqual(settingsKey(mode, changed), settingsKey(mode, settings), JSON.stringify(change));
   }
-  // Leaving a time field writes the same moment in another form; that is no change.
+  // The same moment written in another form is no change.
   const sameMoment = { ...settings, media: { ...settings.media, start: "", end: "10.0" } };
   assert.equal(settingsKey("media", sameMoment), settingsKey("media", settings));
 });

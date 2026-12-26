@@ -52,6 +52,47 @@ export function acceptsFile(mode: ConverterMode, file: Pick<File, "type" | "name
   return imageInputTypes.includes(file.type as (typeof imageInputTypes)[number]) || /\.(bmp|png|jpe?g|webp)$/i.test(file.name);
 }
 
+export type ConverterSettings = {
+  image: { target: ImageTarget; crop: ImageCrop; maxEdge: string; rotation: ImageRotation; quality: number };
+  media: { target: MediaTarget; quality: MediaQuality; start: string; end: string };
+  pdf: { operation: PdfOperation; pages: string; rotation: number };
+};
+
+// What a saved file was made with, besides the files themselves: two equal keys give the same file.
+export function settingsKey(mode: ConverterMode, { image, media, pdf }: ConverterSettings): string {
+  if (mode === "image") return JSON.stringify([mode, image.target, image.crop, image.maxEdge, image.rotation, image.quality]);
+  if (mode === "media") {
+    const end = media.end === "" ? null : Number(media.end);
+    return JSON.stringify([mode, media.target, media.quality, Number(media.start), end]);
+  }
+  if (mode === "pdf") return JSON.stringify([mode, pdf.operation, pdf.pages, pdf.rotation]);
+  return mode;
+}
+
+export function inputSeconds(seconds: number): string {
+  return String(Math.round(Math.max(0, seconds) * 1000) / 1000);
+}
+
+// The value a time field holds once the person leaves it. A duration of 0 means it is not known
+// (the browser cannot play the file): then there is nothing to measure against and the typed time stays.
+export function settledTrim(boundary: "start" | "end", typed: string, other: string, duration: number): string {
+  if (typed === "") return boundary === "start" ? "0" : duration > 0 ? inputSeconds(duration) : "";
+  const seconds = Number(typed);
+  if (duration <= 0) return seconds < 0 ? "0" : typed;
+  if (boundary === "start") {
+    const end = other === "" ? duration : Number(other);
+    return inputSeconds(Math.min(seconds, end - 0.01));
+  }
+  return inputSeconds(Math.min(duration, Math.max(seconds, Number(other) + 0.01)));
+}
+
+// Above this many MB the page advises caution. Never a hard limit.
+export function recommendedLimitMb(mode: ConverterMode, touchScreen: boolean): number {
+  if (mode === "media") return touchScreen ? 250 : 1024;
+  if (mode === "image") return touchScreen ? 30 : 100;
+  return touchScreen ? 100 : 500;
+}
+
 export function parsePageSelection(value: string, pageCount: number): number[] {
   const selection: number[] = [];
   const seen = new Set<number>();

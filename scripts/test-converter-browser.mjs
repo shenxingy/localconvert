@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, truncate, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -100,6 +100,37 @@ async function waitForDownload(timeout = 120_000) {
   throw new Error("converter download timed out");
 }
 
+// Each page of a fixture has its own width, so a test can say which pages a file holds and in which order.
+async function pdfFixture(name, widths) {
+  const document = await PDFDocument.create();
+  for (const width of widths) document.addPage([width, 200]);
+  const path = join(temporary, name);
+  await writeFile(path, await document.save());
+  return path;
+}
+async function pageWidths(path) {
+  return (await PDFDocument.load(await readFile(path))).getPages().map((page) => page.getWidth());
+}
+
+// Sun audio under a video's name: FFmpeg reads it, no browser plays it.
+function auFixture() {
+  const samples = 2000;                     // 0.25 s at 8000 Hz, as in the WAV
+  const buffer = Buffer.alloc(24 + samples * 2);
+  buffer.write(".snd", 0);
+  [24, samples * 2, 3, 8000, 1].forEach((value, index) => buffer.writeUInt32BE(value, 4 + index * 4));
+  for (let index = 0; index < samples; index += 1) {
+    buffer.writeInt16BE(Math.round(Math.sin(index / 8000 * Math.PI * 2 * 440) * 9000), 24 + index * 2);
+  }
+  return buffer;
+}
+const auPath = join(temporary, "tone.avi");
+await writeFile(auPath, auFixture());
+
+function wavSeconds(bytes) {
+  const data = bytes.indexOf("data", 12, "latin1");
+  return bytes.readUInt32LE(data + 4) / bytes.readUInt32LE(28);
+}
+
 const browser = await puppeteer.launch({
   executablePath,
   headless: true,
@@ -119,7 +150,7 @@ try {
   await page.setViewport({ width: 1100, height: 900, deviceScaleFactor: 1 });
   await page.goto(`${origin}/en`, { waitUntil: "networkidle2", timeout: 30_000 });
   assert.equal(await page.title(), "LocalConvert");
-  assert.match(await page.$eval(".converter-device-card", (element) => element.textContent || ""), /files stay in this browser tab/i);
+  assert.match(await page.$eval(".converter-device-card", (element) => element.textContent || ""), /files are not uploaded.*stays there until you delete it/is);
   assert.match(await page.$eval(".converter-task-heading", (element) => element.textContent || ""), /MKV.*AVI.*FLAC.*OGG.*AAC/i);
   assert.doesNotMatch(await page.$eval(".local-converter", (element) => element.textContent || ""), /\bmom\b/i);
   assert.equal(
@@ -147,6 +178,8 @@ try {
   assert.ok(controlMetrics.submitHeight >= 44, "converter submit target is too small");
   assert.ok(controlMetrics.browseHeight >= 36, "converter file picker target is too small");
   assert.notEqual(controlMetrics.selectedBackground, "rgb(37, 99, 235)");
+
+  assert.equal(await page.$eval(".converter-footer-links a", (link) => link.href), "https://alexshen.dev/en/tools");
 
   await page.focus('[role="tab"]');
   await page.keyboard.press("End");
@@ -236,6 +269,7 @@ try {
   assert.ok(await page.$(".converter-result"), "converter provides no persistent mobile-safe download link");
 
   await page.select('[data-testid="image-rotation"]', "0");
+  assert.equal(await page.$(".converter-result"), null, "the page offers a rotated image while no rotation is chosen");
   await page.select('[data-testid="converter-target"]', "image/jpeg");
   await page.focus('[data-testid="image-quality"]');
   await page.keyboard.press("Home");
@@ -259,23 +293,22 @@ try {
   assert.equal(pdfBytes.subarray(0, 5).toString(), "%PDF-");
   assert.equal((await PDFDocument.load(pdfBytes)).getPageCount(), 2);
 
-  const pdfFirstPath = join(temporary, "first.pdf");
-  const pdfCopyPath = join(temporary, "second.pdf");
-  await Promise.all([writeFile(pdfFirstPath, pdfBytes), writeFile(pdfCopyPath, pdfBytes)]);
+  const pdfFirstPath = await pdfFixture("first.pdf", [101, 102]);
+  const pdfSecondPath = await pdfFixture("second.pdf", [201, 202, 203]);
   await (await page.$$('[role="tab"]'))[2].click();
-  await (await page.$('[data-testid="converter-input"]')).uploadFile(pdfFirstPath, pdfCopyPath);
+  await (await page.$('[data-testid="converter-input"]')).uploadFile(pdfFirstPath, pdfSecondPath);
   await clearDownloads();
   await page.click('[data-testid="converter-submit"]');
   const mergedPdfPath = await waitForDownload();
   const mergedPdfBytes = await readFile(mergedPdfPath);
   assert.equal(mergedPdfBytes.subarray(0, 5).toString(), "%PDF-");
-  assert.equal((await PDFDocument.load(mergedPdfBytes)).getPageCount(), 4);
+  assert.deepEqual(await pageWidths(mergedPdfPath), [101, 102, 201, 202, 203]);
   console.log("PASS: PDF merge");
 
   await page.select('[data-testid="pdf-operation"]', "arrange");
   await page.waitForSelector(".converter-result", { hidden: true });
   await (await page.$('[data-testid="converter-input"]')).uploadFile(pdfFirstPath);
-  await page.waitForSelector(".converter-page-count");
+  await page.waitForSelector('[data-testid="pdf-page-count"][data-count]');
   await page.click('[data-testid="pdf-pages"]');
   await page.keyboard.down("Control");
   await page.keyboard.press("A");
@@ -285,14 +318,73 @@ try {
   await clearDownloads();
   await page.click('[data-testid="converter-submit"]');
   await page.waitForSelector(".converter-result");
-  const arrangedPdf = await PDFDocument.load(await readFile(await waitForDownload()));
-  assert.equal(arrangedPdf.getPageCount(), 1);
+  assert.deepEqual(await pageWidths(await waitForDownload()), [102]);
   console.log("PASS: PDF arrange");
+
+  async function typeInto(testId, value) {
+    await page.click(`[data-testid="${testId}"]`);
+    await page.keyboard.down("Control");
+    await page.keyboard.press("A");
+    await page.keyboard.up("Control");
+    await page.keyboard.press("Backspace");
+    if (value) await page.keyboard.type(value);
+    await page.keyboard.press("Tab");
+  }
+  const offered = () => page.$eval(".converter-actions", (actions) => /ready/i.test(actions.textContent || ""))
+    .then(async (message) => ({ link: Boolean(await page.$(".converter-result")), message }));
+
+  assert.deepEqual(await offered(), { link: true, message: true });
+  await typeInto("pdf-pages", "1");
+  assert.deepEqual(await offered(), { link: false, message: false }, "the page offers a file made with other pages");
+  await typeInto("pdf-pages", "2");
+  assert.deepEqual(await offered(), { link: true, message: true }, "the file for these pages is not offered any more");
+
+  // Reading a file waits until the test lets it go on: what the page shows meanwhile is not a matter of speed.
+  async function holdReading() {
+    await page.evaluate(() => {
+      const read = Blob.prototype.arrayBuffer;
+      let release;
+      const released = new Promise((resolve) => { release = resolve; });
+      Blob.prototype.arrayBuffer = async function arrayBuffer() { await released; return read.call(this); };
+      window.releaseReading = () => { Blob.prototype.arrayBuffer = read; release(); };
+    });
+    return () => page.evaluate(() => window.releaseReading());
+  }
+  const settingsLocked = () => page.$$eval(
+    ".converter-editor select, .converter-editor input:not(.converter-media-scrubber), [data-testid='pdf-operation']",
+    (elements) => ({ count: elements.length, open: elements.filter((element) => !element.disabled).map((element) => element.dataset.testid) }),
+  );
+
+  let release = await holdReading();
+  await clearDownloads();
+  await page.click('[data-testid="converter-submit"]');
+  await page.waitForSelector('[data-testid="converter-cancel"]');
+  assert.deepEqual(await settingsLocked(), { count: 2, open: [] }, "a setting can be changed while the file is being made");
+  await release();
+  assert.deepEqual(await pageWidths(await waitForDownload()), [102]);
+  assert.deepEqual((await settingsLocked()).open, ["pdf-operation", "pdf-pages"]);
+
+  // A longer file takes the place of a shorter one: nothing of the shorter one may be used.
+  release = await holdReading();
+  await (await page.$('[data-testid="converter-input"]')).uploadFile(pdfSecondPath);
+  await page.waitForFunction(() => document.querySelector(".converter-files")?.textContent?.includes("second.pdf"));
+  const whileCounting = await page.evaluate(() => ({
+    pages: document.querySelector('[data-testid="pdf-pages"]').value,
+    count: document.querySelector(".converter-page-count")?.textContent?.match(/\d+/)?.[0] ?? null,
+    submit: !document.querySelector('[data-testid="converter-submit"]').disabled,
+  }));
+  assert.deepEqual(whileCounting, { pages: "", count: null, submit: false }, "the new file can be converted with the old page count");
+  await release();
+  await page.waitForFunction(() => document.querySelector('[data-testid="pdf-pages"]').value === "1-3");
+  await clearDownloads();
+  await page.click('[data-testid="converter-submit"]');
+  assert.deepEqual(await pageWidths(await waitForDownload()), [201, 202, 203]);
+  console.log("PASS: a saved PDF belongs to the file and the pages on the page");
 
   await page.select('[data-testid="pdf-operation"]', "rotate");
   await page.waitForSelector(".converter-result", { hidden: true });
   await (await page.$('[data-testid="converter-input"]')).uploadFile(pdfFirstPath);
-  await page.waitForSelector(".converter-page-count");
+  await page.waitForSelector('[data-testid="pdf-page-count"][data-count]');
   await page.click('[data-testid="pdf-pages"]');
   await page.keyboard.down("Control");
   await page.keyboard.press("A");
@@ -324,6 +416,7 @@ try {
   await page.waitForSelector('[data-testid="converter-cancel"]');
   assert.equal(await page.$eval('[data-testid="converter-input"]', (element) => element.disabled), true);
   assert.equal(await page.$$eval('[role="tab"]', (elements) => elements.every((element) => element.disabled)), true);
+  assert.deepEqual(await settingsLocked(), { count: 6, open: [] }, "a media setting can be changed while the file is being made");
   await page.click('[data-testid="converter-cancel"]');
   await page.waitForFunction(() => !document.querySelector('[data-testid="converter-submit"]')?.disabled);
   await new Promise((resolve) => setTimeout(resolve, 500));
@@ -350,7 +443,10 @@ try {
   await page.click('[data-testid="converter-submit"]');
   const trimmedWav = await readFile(await waitForDownload());
   assert.equal(trimmedWav.subarray(0, 4).toString(), "RIFF");
-  assert.ok(trimmedWav.length < (await readFile(wavPath)).length, "audio trim did not reduce duration");
+  assert.ok(Math.abs(wavSeconds(trimmedWav) - 0.1) < 0.002, `the trimmed audio lasts ${wavSeconds(trimmedWav)} s, not 0.1 s`);
+  assert.ok(await page.$(".converter-result"));
+  await page.select('[data-testid="converter-target"]', "mp3");
+  assert.equal(await page.$(".converter-result"), null, "the page offers a WAV while MP3 is chosen");
   await page.click('[data-testid="trim-start"]');
   await page.keyboard.down("Control");
   await page.keyboard.press("A");
@@ -385,6 +481,84 @@ try {
   }
   console.log("PASS: audio trim, bitrate profiles, and media formats");
 
+  // The browser cannot play the file. The page's first message to the engine waits for the test, so the times are typed
+  // before any length is known; sent on with a file that is not there, it leaves the length unknown for good. (Held as a
+  // network request instead, the engine's file sometimes never arrived after it was let go.)
+  async function unplayable(answer) {
+    const other = await browser.newPage();
+    const otherSession = await other.createCDPSession();
+    await otherSession.send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
+    await other.evaluateOnNewDocument(() => {
+      const send = Worker.prototype.postMessage;
+      let first = true;
+      Worker.prototype.postMessage = function (message, ...rest) {
+        if (!first || message?.type !== "LOAD") return send.call(this, message, ...rest);
+        first = false;
+        window.startEngine = (changes) => send.call(this, { ...message, data: { ...message.data, ...changes } }, ...rest);
+      };
+    });
+    await other.goto(`${origin}/en`, { waitUntil: "networkidle2", timeout: 30_000 });
+    await (await other.$('[data-testid="converter-input"]')).uploadFile(auPath);
+    await other.waitForFunction(() => Boolean(window.startEngine));
+    const changes = answer === "engine" ? {} : { wasmURL: "/ffmpeg/not-there.wasm" };
+    return { other, answer: () => other.evaluate((given) => window.startEngine(given), changes) };
+  }
+  async function typeTime(target, testId, value) {
+    await target.focus(`[data-testid="${testId}"]`);
+    await target.keyboard.type(value);
+    await target.keyboard.press("Tab");
+  }
+  const times = (target) => target.evaluate(() => ({
+    start: document.querySelector('[data-testid="trim-start"]').value,
+    end: document.querySelector('[data-testid="trim-end"]').value,
+    shown: document.querySelector('[data-testid="media-duration"] strong').textContent,
+  }));
+
+  const late = await unplayable("engine");
+  await typeTime(late.other, "trim-end", "0.15");
+  await late.answer();
+  await late.other.waitForFunction(
+    () => Number(document.querySelector('[data-testid="media-duration"]').dataset.seconds) > 0.2,
+    { timeout: 60_000 },
+  );
+  assert.equal((await times(late.other)).end, "0.15", "the preview that came later replaced the typed end");
+  await late.other.close();
+
+  const { other: unknown, answer } = await unplayable("error");
+  await answer();
+  await unknown.waitForSelector(".converter-preview-error");
+  await unknown.$eval('[data-testid="trim-start"]', (element) => element.select());
+  await typeTime(unknown, "trim-start", "0.05");
+  await typeTime(unknown, "trim-end", "");
+  assert.deepEqual(await times(unknown), { start: "0.05", end: "", shown: "0:00.05 — end of the file" });
+  assert.equal(await unknown.$$eval(".converter-media-timeline input", (handles) => handles.every((handle) => handle.disabled)), true);
+  assert.doesNotMatch(await unknown.$eval(".local-converter", (element) => element.textContent), /Drag either handle/, "the page tells people to drag handles that are switched off");
+  await unknown.select('[data-testid="converter-target"]', "wav");
+  await clearDownloads();
+  await unknown.click('[data-testid="converter-submit"]');
+  const fromTypedStart = wavSeconds(await readFile(await waitForDownload()));
+  assert.ok(Math.abs(fromTypedStart - 0.2) < 0.002, `asked for everything after 0.05 s, got ${fromTypedStart} of 0.25 s`);
+  await typeTime(unknown, "trim-end", "0.15");
+  assert.deepEqual(await times(unknown), { start: "0.05", end: "0.15", shown: "0:00.05 — 0:00.15" });
+  await clearDownloads();
+  await unknown.click('[data-testid="converter-submit"]');
+  const typedRange = wavSeconds(await readFile(await waitForDownload()));
+  assert.ok(Math.abs(typedRange - 0.1) < 0.002, `asked for 0.1 s, got ${typedRange} s`);
+  await unknown.close();
+  console.log("PASS: typed times hold without a playable preview");
+
+  // The advice is about what is still selected. The large file has no contents on disk and is never read.
+  await (await page.$$('[role="tab"]'))[1].click();
+  const largePath = join(temporary, "large.png");
+  await writeFile(largePath, "");
+  await truncate(largePath, 501 * 1024 ** 2);
+  await (await page.$('[data-testid="converter-input"]')).uploadFile(pngOne, largePath);
+  assert.match(await page.$eval(".converter-advisory", (element) => element.textContent || ""), /500 MB/);
+  await (await page.$$(".converter-files button"))[1].click();
+  await page.waitForFunction(() => document.querySelectorAll(".converter-files button").length === 1);
+  assert.equal(await page.$(".converter-advisory"), null, "the page warns about a file that is not selected any more");
+  console.log("PASS: size advice follows the selection");
+
   assert.deepEqual(uploadRequests, [], "converter made a non-read network request");
   assert.deepEqual(clientErrors, []);
 
@@ -393,7 +567,7 @@ try {
   });
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await page.goto(`${origin}/zh`, { waitUntil: "networkidle2", timeout: 30_000 });
-  assert.match(await page.$eval(".converter-device-card", (element) => element.textContent || ""), /文件始终留在这个浏览器标签页/);
+  assert.match(await page.$eval(".converter-device-card", (element) => element.textContent || ""), /文件不会上传/);
   assert.doesNotMatch(await page.$eval(".local-converter", (element) => element.textContent || ""), /妈妈/);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   await (await page.$$('[role="tab"]'))[3].click();

@@ -2,9 +2,11 @@
 
 Everyday file conversion that runs entirely in your browser tab.
 
-Images, PDFs, audio and video, converted on your own device. There is no upload
-endpoint in this codebase, no account wall, and no download button that turns
-out to be an advertisement. Close the tab and nothing is left anywhere.
+Images, PDFs, and the sound of recordings and videos, converted on your own
+device. There is no upload endpoint in this codebase, no account wall, and no
+download button that turns out to be an advertisement. The finished file is
+saved to your device, on most computers automatically, and stays there until you
+delete it.
 
 **Live at [convert.alexshen.dev](https://convert.alexshen.dev)**
 
@@ -20,7 +22,7 @@ out to be an advertisement. Close the tab and nothing is left anywhere.
 |---|---|
 | Images | resize, rotate, crop, quality compression, format conversion |
 | PDF | merge, arrange and delete pages, rotate selected pages, images to PDF |
-| Audio and video | trim, bitrate profiles, conversion between MKV, AVI, FLAC, OGG, AAC and more |
+| Audio and video | extract or trim the audio of a recording or video that FFmpeg can read (MP4, MOV, MKV, AVI, WebM, M4A, WAV, FLAC, OGG, AAC, MP3); saved as MP3, WAV or M4A |
 
 Media work runs FFmpeg compiled to WebAssembly. PDFs go through `pdf-lib`.
 Images use the browser's own canvas and need no library at all.
@@ -48,7 +50,8 @@ npm run verify     # lint, types, unit tests, build, browser tests
 `npm run prepare:ffmpeg` copies the pinned FFmpeg core out of `node_modules`
 into the gitignored `public/ffmpeg/`. It runs automatically before a build.
 That core is 32 MB, it is served with a one-year immutable cache header, and it
-is fetched only when a visitor actually starts a media operation.
+is loaded when a visitor converts audio or video, or chooses a file the browser
+cannot play by itself and the page prepares a preview.
 
 The interface is English and Chinese. Both come from
 `src/features/file-converter/copy.ts`; there is no i18n framework, because one
@@ -70,10 +73,12 @@ npm run test:browser  # the real thing, in Chrome
 ```
 
 The browser tests are the ones that matter. They drive a production build in
-headless Chrome, convert real files, and check the results: a resized image is
-actually the requested size, a merged PDF has the right pages in the right
-order, a trimmed audio file is the requested length. They also assert that no
-request carrying file bytes leaves the page, which is the claim on the tin.
+headless Chrome with a small set of made-up files, not every combination of
+input and output, and check the results: a resized image is actually the
+requested size, a merged PDF has the right pages in the right order, a trimmed
+WAV is the requested length, and a file is offered only while the page shows the
+settings it was made with. They also assert that the page sends no request other
+than GET and HEAD while it converts, so no file is posted anywhere.
 
 ## Licence
 

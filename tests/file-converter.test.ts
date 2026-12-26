@@ -63,7 +63,7 @@ test("a time field is read as seconds, as empty, or as no time at all", () => {
   }
   assert.equal(typedSeconds(""), null);
   assert.equal(typedSeconds("  "), null);
-  for (const text of ["1:30", "1e", "1e3", "-5", "1,000.5", "1.2.3", "Infinity", "NaN", "0x10", "five"]) {
+  for (const text of ["1:30", "1e", "1e3", "-5", "1,000.5", "1.2.3", "Infinity", "NaN", "0x10", "five", "1".repeat(10), "9".repeat(400)]) {
     assert.ok(Number.isNaN(typedSeconds(text)), `${text} was read as ${typedSeconds(text)}`);
   }
 });

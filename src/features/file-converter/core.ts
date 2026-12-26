@@ -69,11 +69,11 @@ export function settingsKey(mode: ConverterMode, { image, media, pdf }: Converte
   return mode;
 }
 
-// The seconds in a time field: null when it is empty, NaN when its text is no time.
+// The seconds in a time field: null when it is empty, NaN when its text is no time. Nine digits are 31 years.
 export function typedSeconds(text: string): number | null {
   const typed = text.normalize("NFKC").trim().replace(",", ".");
   if (typed === "") return null;
-  return /^(\d+\.?\d*|\.\d+)$/.test(typed) ? Number(typed) : NaN;
+  return /^(\d{1,9}(\.\d*)?|\.\d+)$/.test(typed) ? Number(typed) : NaN;
 }
 
 export function inputSeconds(seconds: number): string {

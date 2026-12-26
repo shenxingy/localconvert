@@ -601,7 +601,8 @@ try {
   await estimated.close();
 
   // When the sound cannot be measured, the player's word is all there is. It is called an estimate and holds nothing back.
-  const guessed = await freshPage(estimateLength, () => { BaseAudioContext.prototype.decodeAudioData = () => Promise.reject(new Error("not measured")); });
+  const notMeasured = () => { BaseAudioContext.prototype.decodeAudioData = () => Promise.reject(new Error("not measured")); };
+  const guessed = await freshPage(estimateLength, notMeasured);
   await choose(guessed, wavPath);
   await convertible(guessed, "the sound file cannot be converted");
   const guess = { length: "about 0:00.10", player: "about 0:00.10", play: true, invited: true };
@@ -614,6 +615,17 @@ try {
   await typeTime(guessed, "trim-start", "0.15");
   assert.ok(Math.abs(await savedSeconds(guessed).catch(() => 0) - 0.1) < 0.002, "a start after an estimated length was not taken");
   await guessed.close();
+  // The other way round: the player promises a second of sound where there is a quarter. The times are what was asked for, no length is claimed.
+  const promised = await freshPage(notMeasured, () => {
+    const real = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "duration");
+    Object.defineProperty(HTMLMediaElement.prototype, "duration", { get() { return Math.max(1, real.get.call(this)); } });
+  });
+  await choose(promised, wavPath);
+  await convertible(promised, "the sound file cannot be converted");
+  await typeTime(promised, "trim-end", "0.8");
+  assert.deepEqual(await shown(promised), { section: "0:00.00 — 0:00.80", length: "", player: "about 0:01.00", play: true, invited: true }, "a length is claimed that the file may not have");
+  assert.ok(Math.abs(await savedSeconds(promised) - 0.25) < 0.002, "an end beyond the sound changed how much was saved");
+  await promised.close();
 
   // The preview of a long file is still being made when another file takes its place.
   const replaced = await freshPage();
@@ -757,6 +769,7 @@ try {
     start: document.querySelector('[data-testid="trim-start"]').value,
     end: document.querySelector('[data-testid="trim-end"]').value,
     shown: document.querySelector('[data-testid="media-duration"] strong').textContent,
+    length: document.querySelector('[data-testid="media-duration"] small')?.textContent ?? "",
   }));
 
   const late = await unplayable("engine");
@@ -764,6 +777,7 @@ try {
   await typeTime(late.other, "trim-end", "9");
   const early = await times(late.other);
   assert.deepEqual([early.start, early.end], ["5", "9"], "a typed time was measured against a length that is not known yet");
+  assert.equal(early.length, "", "a length is claimed before anything about the sound is known");
   await late.answer();
   await late.other.waitForFunction(
     () => Number(document.querySelector('[data-testid="media-duration"]').dataset.seconds) > 0.2,
@@ -790,13 +804,13 @@ try {
   await unknown.waitForSelector(".converter-preview-error");
   await typeTime(unknown, "trim-start", "0.05");
   await typeTime(unknown, "trim-end", "");
-  assert.deepEqual(await times(unknown), { start: "0.05", end: "", shown: "0:00.05 — end of the file" });
+  assert.deepEqual(await times(unknown), { start: "0.05", end: "", shown: "0:00.05 — end of the file", length: "" });
   assert.equal(await unknown.$$eval(".converter-media-timeline input", (handles) => handles.every((handle) => handle.disabled)), true);
   assert.doesNotMatch(await unknown.$eval(".local-converter", (element) => element.textContent), /Drag either handle/, "the page tells people to drag handles that are switched off");
   const fromTypedStart = await savedSeconds(unknown);
   assert.ok(Math.abs(fromTypedStart - 0.2) < 0.002, `asked for everything after 0.05 s, got ${fromTypedStart} of 0.25 s`);
   await typeTime(unknown, "trim-end", "0.15");
-  assert.deepEqual(await times(unknown), { start: "0.05", end: "0.15", shown: "0:00.05 — 0:00.15" });
+  assert.deepEqual(await times(unknown), { start: "0.05", end: "0.15", shown: "0:00.05 — 0:00.15", length: "" });
   const typedRange = await savedSeconds(unknown);
   assert.ok(Math.abs(typedRange - 0.1) < 0.002, `asked for 0.1 s, got ${typedRange} s`);
   await typeTime(unknown, "trim-start", "5");

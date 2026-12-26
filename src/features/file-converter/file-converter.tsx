@@ -520,16 +520,14 @@ export function FileConverter({ locale }: { locale: FileConverterLocale }) {
   const mediaSelectionEnd = typedEnd === null || Number.isNaN(typedEnd)
     ? mediaEnd
     : Math.max(mediaSelectionStart, Math.min(mediaEnd, typedEnd));
-  // The words name what is saved: the times as typed, and an open end as the end of the file. How much that is
-  // stands beside them only where it is known; a length that the player states is called "about".
+  // The words name what is saved: the times as typed, and an open end as the end of the file. How much sound that is
+  // stands beside them where it was measured. The player's estimate, called "about", stands beside an open end only:
+  // a typed end within an estimate can still lie beyond the sound.
   const mediaSelectionLength = mediaSelectionEnd - mediaSelectionStart;
   const typedClock = (time: number) => Number.isNaN(time) ? "?" : mediaClock(time);
   const statedClock = (seconds: number) => soundLength.exact ? mediaClock(seconds) : copy.aboutLength.replace("{length}", mediaClock(seconds));
-  const selectionLength = !timesReadable || mediaSelectionLength <= 0 || mediaSelectionLength === Infinity
-    ? ""
-    : typedEnd !== null && typedEnd <= mediaEnd
-      ? mediaClock(mediaSelectionLength)
-      : typedEnd === null || soundLength.exact ? statedClock(mediaSelectionLength) : "";
+  const lengthKnown = soundLength.exact || (durationKnown && typedEnd === null);
+  const selectionLength = lengthKnown && timesReadable && mediaSelectionLength > 0 ? statedClock(mediaSelectionLength) : "";
   const canPlay = durationKnown && mediaPlayable && mediaPreviewStatus === "ready" && timesReadable && mediaSelectionLength > 0;
   const mediaTimelineStyle = {
     "--selection-start": `${durationKnown ? mediaSelectionStart / mediaDuration * 100 : 0}%`,

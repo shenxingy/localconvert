@@ -4,9 +4,9 @@ Everyday file conversion that runs entirely in your browser tab.
 
 Images, PDFs, and the sound of recordings and videos, converted on your own
 device. There is no upload endpoint in this codebase, no account wall, and no
-download button that turns out to be an advertisement. The finished file is
-saved to your device, on most computers automatically, and stays there until you
-delete it.
+download button that turns out to be an advertisement. On a touch screen you
+choose *Save file* when the result is ready; other browsers usually download it
+by themselves. A copy you save stays on your device until you delete it.
 
 **Live at [convert.alexshen.dev](https://convert.alexshen.dev)**
 

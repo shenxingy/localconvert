@@ -10,6 +10,10 @@ import {
 } from "./core";
 
 let mediaEngine: import("@ffmpeg/ffmpeg").FFmpeg | null = null;
+let engineStops = 0;
+
+// FFmpeg read the file and wrote no sound: the start lies beyond its end, or there is no sound in it.
+export class NothingEncodedError extends Error {}
 
 export function createDownload(blob: Blob, name: string, autoDownload: boolean): string {
   const url = URL.createObjectURL(blob);
@@ -178,7 +182,9 @@ const mediaOutputs: Record<MediaTarget, { codecArgs: string[]; mime: string }> =
 };
 
 async function loadMediaEngine(): Promise<import("@ffmpeg/ffmpeg").FFmpeg> {
+  const stops = engineStops;
   const { FFmpeg } = await import("@ffmpeg/ffmpeg");
+  if (stops !== engineStops) throw new Error("The media engine was stopped before it was loaded");
   if (!mediaEngine) mediaEngine = new FFmpeg();
   if (!mediaEngine.loaded) {
     await mediaEngine.load({
@@ -259,7 +265,14 @@ export async function convertMedia(
     loadMediaEngine(),
   ]);
   const progressHandler = ({ progress }: { progress: number }) => onProgress(Math.max(0, Math.min(1, progress)));
+  let nothingEncoded = false;
+  const logHandler = ({ message }: { message: string }) => {
+    // The last line FFmpeg writes. It only knows no overhead when not one sample was written, in every format;
+    // its plainer "nothing was encoded" is missing for M4A.
+    if (message.includes("muxing overhead: unknown")) nothingEncoded = true;
+  };
   ffmpeg.on("progress", progressHandler);
+  ffmpeg.on("log", logHandler);
   const input = mediaInputName(file);
   const output = `output.${target}`;
   try {
@@ -279,16 +292,20 @@ export async function convertMedia(
       output,
     ]);
     if (code !== 0) throw new Error(`FFmpeg exited with ${code}`);
+    if (nothingEncoded) throw new NothingEncodedError("FFmpeg wrote no sound");
     const data = await ffmpeg.readFile(output);
     if (typeof data === "string") throw new Error("Unexpected media output");
     return new Blob([Uint8Array.from(data)], { type: mediaOutputs[target].mime });
   } finally {
     ffmpeg.off("progress", progressHandler);
+    ffmpeg.off("log", logHandler);
     await Promise.allSettled([ffmpeg.deleteFile(input), ffmpeg.deleteFile(output)]);
   }
 }
 
+// Also stops a job whose engine has not arrived yet.
 export function terminateMediaEngine() {
+  engineStops += 1;
   if (!mediaEngine) return;
   mediaEngine.terminate();
   mediaEngine = null;

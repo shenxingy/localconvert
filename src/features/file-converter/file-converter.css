@@ -329,6 +329,11 @@
   font-size: 0.76rem;
 }
 
+.converter-trim input::placeholder {
+  color: var(--text-tertiary);
+  opacity: 1;
+}
+
 .converter-option-grid output {
   display: flex;
   min-height: 2.75rem;

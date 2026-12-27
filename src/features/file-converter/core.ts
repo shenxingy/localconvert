@@ -52,6 +52,54 @@ export function acceptsFile(mode: ConverterMode, file: Pick<File, "type" | "name
   return imageInputTypes.includes(file.type as (typeof imageInputTypes)[number]) || /\.(bmp|png|jpe?g|webp)$/i.test(file.name);
 }
 
+export type ConverterSettings = {
+  image: { target: ImageTarget; crop: ImageCrop; maxEdge: string; rotation: ImageRotation; quality: number };
+  media: { target: MediaTarget; quality: MediaQuality; start: string; end: string };
+  pdf: { operation: PdfOperation; pages: string; rotation: number };
+};
+
+// What a saved file was made with, besides the files themselves: two equal keys give the same file.
+export function settingsKey(mode: ConverterMode, { image, media, pdf }: ConverterSettings): string {
+  if (mode === "image") return JSON.stringify([mode, image.target, image.crop, image.maxEdge, image.rotation, image.quality]);
+  if (mode === "media") {
+    // As text, because JSON has no NaN: a time that cannot be read would count as an open end.
+    return JSON.stringify([mode, media.target, media.quality, String(typedSeconds(media.start) ?? 0), String(typedSeconds(media.end))]);
+  }
+  if (mode === "pdf") return JSON.stringify([mode, pdf.operation, pdf.pages, pdf.rotation]);
+  return mode;
+}
+
+// The seconds in a time field: null when it is empty, NaN when its text is no time. Nine digits are 31 years.
+export function typedSeconds(text: string): number | null {
+  const typed = text.normalize("NFKC").trim().replace(",", ".");
+  if (typed === "") return null;
+  return /^(\d{1,9}(\.\d*)?|\.\d+)$/.test(typed) ? Number(typed) : NaN;
+}
+
+export function inputSeconds(seconds: number): string {
+  return String(Math.round(Math.max(0, seconds) * 1000) / 1000);
+}
+
+// Where a dragged handle may stand: inside the recording, and never past the other handle.
+// The end handle at the very end leaves the end open, so nothing is cut off should the stated length be too short.
+// Only handles are held back like this. A typed time stays as typed; the conversion takes it or says why not.
+export function handleTime(boundary: "start" | "end", seconds: number, other: string, duration: number): string {
+  const opposite = typedSeconds(other);
+  if (boundary === "start") {
+    const end = opposite !== null && opposite < duration ? opposite : duration;
+    return inputSeconds(Math.min(seconds, end - 0.01));
+  }
+  const end = Math.max(seconds, (opposite || 0) + 0.01);
+  return end > duration - 0.01 ? "" : inputSeconds(end);
+}
+
+// Above this many MB the page advises caution. Never a hard limit.
+export function recommendedLimitMb(mode: ConverterMode, touchScreen: boolean): number {
+  if (mode === "media") return touchScreen ? 250 : 1024;
+  if (mode === "image") return touchScreen ? 30 : 100;
+  return touchScreen ? 100 : 500;
+}
+
 export function parsePageSelection(value: string, pageCount: number): number[] {
   const selection: number[] = [];
   const seen = new Set<number>();
